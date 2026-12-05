@@ -96,6 +96,13 @@ input[type=number],input[type=text]{width:100%;min-height:48px;font-size:16px;pa
       <li>Tap its time, choose <b>Shortcut Input</b>, and set the unit to <b>minutes</b>.</li>
       <li>Name the shortcut exactly <b>Scroll Break</b>.</li>
     </ol>When you tap Start, Shortcuts opens for a second and starts the timer. Then switch to your app.</details>
+    <label class="check"><input type="checkbox" id="notify"> Send a notification when time's up and when the break is over</label>
+    <details class="how" id="notifyHow"><summary>One-time setup for notifications</summary><ol>
+      <li>Get the free <b>ntfy</b> app from the App Store and allow notifications.</li>
+      <li>In ntfy, tap <b>+</b> and subscribe to this exact topic:<br><b id="topic"></b> <button class="chip" id="copyTopic" type="button">Copy</button></li>
+      <li>Tap <b>Test notification</b> below. It should arrive within a few seconds.</li>
+    </ol><button class="btn ghost" id="testNotify" type="button">Test notification</button><div class="msg" id="notifyMsg"></div>
+    Your topic is a random name only you know. Tapping a notification opens this app's page.</details>
     <button class="btn" id="start">Start scroll time</button>
   </section>
 
@@ -136,7 +143,7 @@ input[type=number],input[type=text]{width:100%;min-height:48px;font-size:16px;pa
 const $=id=>document.getElementById(id);
 const APPS=['YouTube','TikTok','Instagram','Snapchat','Roblox','Netflix'];
 const C=552.9, KEY='scrollBreak.v1';
-let S={phase:'idle',app:'YouTube',playMin:20,breakMin:5,strict:true,end:0,left:0,paused:false,total:1,ch:0};
+let S={topic:'',notify:false,phase:'idle',app:'YouTube',playMin:20,breakMin:5,strict:true,end:0,left:0,paused:false,total:1,ch:0};
 let stats={day:'',rounds:0,mins:0,breaks:0,ch:0};
 let actx=null, cur=null;
 
@@ -170,7 +177,7 @@ function show(){
     $('openCh').classList.toggle('hide',!$('ch').classList.contains('hide'))}
   if(S.phase==='done'){$('finished').classList.remove('hide');$('title').textContent='Break done. Nice.';
     $('sub').textContent='You earned another round whenever you want it.'}
-  $('playMin').value=S.playMin;$('breakMin').value=S.breakMin;$('strict').checked=S.strict;$('ring').checked=!!S.ring;
+  $('playMin').value=S.playMin;$('breakMin').value=S.breakMin;$('strict').checked=S.strict;$('ring').checked=!!S.ring;$('notify').checked=!!S.notify;$('topic').textContent=S.topic;
   $('pause').textContent=S.paused?'Resume':'Pause';
   renderApps();renderStats();tick();
 }
@@ -192,11 +199,19 @@ function startPlay(){
   const p=Math.min(120,Math.max(1,+$('playMin').value||20)),b=Math.min(60,Math.max(1,+$('breakMin').value||5));
   const other=$('other').value.trim();if(other)S.app=other;
   Object.assign(S,{phase:'play',playMin:p,breakMin:b,strict:$('strict').checked,total:p*60000,end:Date.now()+p*60000,paused:false,ch:0});
-  stats.rounds++;S.ring=$('ring').checked;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+  stats.rounds++;S.ring=$('ring').checked;S.notify=$('notify').checked;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   save();show();
+  if(S.notify)push(`Time's up! Get off ${S.app} now. Your ${b}-minute break starts.`,p,`timesup=1&app=${encodeURIComponent(S.app)}`);
   if(S.ring)setTimeout(()=>{location.href='shortcuts://run-shortcut?name='+encodeURIComponent('Scroll Break')+'&input=text&text='+p},150);
 }
+function push(msg,delayMin,query){
+  if(!S.topic)return Promise.reject(new Error('no topic'));
+  const h={'Title':'Scroll Break','Priority':'high','Tags':'alarm_clock','Click':location.origin+location.pathname+(query?'?'+query:'')};
+  if(delayMin)h['Delay']=delayMin+'m';
+  return fetch('https://ntfy.sh/'+S.topic,{method:'POST',body:msg,headers:h}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r}).catch(e=>{try{$('notifyMsg').textContent='Could not schedule the notification. Check your internet.'}catch(_){}throw e});
+}
 function startBreak(){
+  if(S.notify&&S.phase==='play')push(`Break's over. You can go back to ${S.app} if you want.`,S.breakMin,'').catch(()=>{});
   Object.assign(S,{phase:'break',total:S.breakMin*60000,end:Date.now()+S.breakMin*60000,paused:false,ch:0});
   $('ch').classList.add('hide');save();show();
 }
@@ -243,7 +258,15 @@ document.addEventListener('visibilitychange',()=>{
     $('chMsg').textContent='You left — break and challenges restarted.';$('sub').textContent='You left the page, so the break started over. Stay here this time.'}tick()}
 });
 
-load();show();setInterval(tick,250);
+load();
+if(!S.topic){const a=new Uint8Array(6);crypto.getRandomValues(a);S.topic='scrollbreak-'+[...a].map(x=>x.toString(16).padStart(2,'0')).join('');save()}
+{const q=new URLSearchParams(location.search);
+ if(q.get('timesup')&&(S.phase==='idle'||S.phase==='done')){if(q.get('app'))S.app=q.get('app').slice(0,24);S.phase='play';startBreak()}
+ if(location.search)history.replaceState(null,'',location.pathname)}
+$('copyTopic').onclick=()=>{navigator.clipboard.writeText(S.topic).then(()=>$('copyTopic').textContent='Copied',()=>$('copyTopic').textContent='Select it instead')};
+$('testNotify').onclick=()=>{$('notifyMsg').textContent='Sending...';push('It works! You will get a notification when your time is up.',0,'').then(()=>$('notifyMsg').textContent='Sent. Check ntfy.',()=>{})};
+$('notify').onchange=()=>{S.notify=$('notify').checked;if(S.notify)$('notifyHow').open=true;save()};
+show();setInterval(tick,250);
 if('serviceWorker' in navigator&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 </script>
