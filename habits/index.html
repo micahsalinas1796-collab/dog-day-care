@@ -153,6 +153,9 @@ nav a.add svg{width:30px;height:30px;stroke-width:3}
     <div class="chips" id="shareHabits"></div>
     <button class="btn" id="inviteBtn">Invite a friend</button>
     <p class="small">Your friend opens the link on their iPhone and your streak shows up in their Daily Dots. Tap Invite again any time to send them your newest streak.</p>
+    <label class="f" for="pasteLink">Got a link from a friend?</label>
+    <input type="text" id="pasteLink" placeholder="Paste their invite link here">
+    <button class="btn ghost" id="pasteBtn">Add friend's streak</button>
     <h2>Their streaks</h2>
     <div id="friends"></div>
     <h2>Backup</h2>
@@ -161,6 +164,7 @@ nav a.add svg{width:30px;height:30px;stroke-width:3}
     <details style="margin-top:10px"><summary class="small" style="cursor:pointer;min-height:32px">Restore from a backup</summary>
       <textarea id="restoreBox" placeholder="Paste your backup here"></textarea>
       <button class="btn ghost" id="restoreBtn">Restore</button></details>
+    <p class="small" style="margin-top:18px"><a href="privacy.html" style="color:inherit">Privacy policy</a>: everything stays on your phone.</p>
   </section>
 </main>
 
@@ -184,6 +188,10 @@ const DAYN=['S','M','T','W','T','F','S'],DAYL=['Sun','Mon','Tue','Wed','Thu','Fr
 const IDEAS=[['Drink water','💧'],['Read','📚'],['Walk','🚶'],['Stretch','🧘'],['Sleep by 11','💤'],['Floss','🦷']];
 const MILES={7:['One whole week!','Seven days in a row. Keep it rolling.'],30:['30 days!','A full month. This is officially a habit now.'],100:['100 days!!','Triple digits. That is legendary.']};
 const KEY='dailyDots.v1';
+const CAP=window.Capacitor,NATIVE=!!(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform()),PL=(CAP&&CAP.Plugins)||{};
+const WEB_URL='https://micahsalinas1796-collab.github.io/dog-day-care/habits/';
+const appURL=()=>NATIVE?WEB_URL:location.origin+location.pathname;
+const tap=(style)=>{try{if(NATIVE&&PL.Haptics)PL.Haptics.impact({style:style||'MEDIUM'});else navigator.vibrate&&navigator.vibrate(30)}catch(e){}};
 let D={habits:[],log:{},me:{id:'',name:''},friends:[]};
 let ui={edit:null,emoji:'💧',color:COLORS[0],days:[0,1,2,3,4,5,6],calH:null,calM:null,share:null,delArm:false};
 
@@ -241,7 +249,7 @@ function toggle(id){
   const l=D.log[id]=D.log[id]||{};
   if(l[tk]){delete l[tk];save();renderToday();return}
   l[tk]=1;const s=streak(h);h.best=Math.max(h.best||0,s);
-  try{navigator.vibrate&&navigator.vibrate(30)}catch(e){}
+  tap();
   let earned=false;if(s>0&&s%7===0&&h.lastEarn!==tk&&(h.freezes||0)<2){h.freezes=(h.freezes||0)+1;h.lastEarn=tk;earned=true}
   save();renderToday();
   if(MILES[s]){celebrate(h,s);if(earned)$('pText').textContent+=' You also earned a ❄️ freeze day.'}else if(earned)toast(`❄️ ${s} days! You earned a freeze day`);else toast(s>1?`🔥 ${s} days in a row`:'Nice! Day one ✔');
@@ -253,7 +261,7 @@ function openForm(id){
   ui.emoji=h?h.emoji:'💧';ui.color=h?h.color:COLORS[D.habits.length%COLORS.length];ui.days=h?[...h.days]:[0,1,2,3,4,5,6];
   $('formTitle').textContent=h?'Edit habit':'New habit';$('fName').value=h?h.name:'';$('fTime').value=h?h.time||'':'';
   $('saveBtn').textContent=h?'Save changes':'Save habit';$('delBtn').hidden=!h;$('delBtn').textContent='Delete habit';
-  $('calBtn').hidden=!(h&&h.time);$('ideas').style.display=h?'none':'';
+  $('calBtn').hidden=NATIVE||!(h&&h.time);$('ideas').style.display=h?'none':'';
   renderForm();
 }
 function renderForm(){
@@ -269,8 +277,19 @@ function saveForm(e){
   if(!h){h={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),created:todayK(),freezes:0,best:0,frozen:{}};D.habits.push(h)}
   Object.assign(h,{name,emoji:ui.emoji,color:ui.color,days:[...ui.days].sort(),time:$('fTime').value});
   save();toast(ui.edit?'Saved':'Habit added');
+  if(NATIVE){scheduleReminders(h);location.hash='#today';return}
   if(h.time&&!ui.edit){ui.edit=h.id;openForm(h.id);toast('Saved! Now add the reminder to Calendar');return}
   location.hash='#today';
+}
+const notifIds=h=>{let x=0;for(const c of h.id)x=(x*31+c.charCodeAt(0))%200000;return [0,1,2,3,4,5,6].map(d=>x*10+d+1)};
+async function cancelReminders(h){if(!NATIVE||!PL.LocalNotifications)return;try{await PL.LocalNotifications.cancel({notifications:notifIds(h).map(id=>({id}))})}catch(e){}}
+async function scheduleReminders(h,quiet){
+  if(!NATIVE||!PL.LocalNotifications)return;await cancelReminders(h);if(!h.time||!h.days.length)return;
+  try{let p=await PL.LocalNotifications.checkPermissions();if(p.display!=='granted')p=await PL.LocalNotifications.requestPermissions();
+    if(p.display!=='granted'){if(!quiet)toast('Turn on notifications for Daily Dots in Settings to get reminders');return}
+    const [hh,mm]=h.time.split(':').map(Number),ids=notifIds(h);
+    await PL.LocalNotifications.schedule({notifications:h.days.map(d=>({id:ids[d],title:`${h.emoji} ${reminderText(h)}`,body:`Keep your ${h.name} streak going.`,schedule:{on:{weekday:d+1,hour:hh,minute:mm},allowWhileIdle:true}}))});
+    if(!quiet)toast(`Reminder set for ${h.time}`)}catch(e){if(!quiet)toast('Could not set the reminder')}
 }
 const reminderText=h=>`Time to ${h.name.charAt(0).toLowerCase()+h.name.slice(1)}!`;
 function addToCalendar(){
@@ -285,7 +304,7 @@ function addToCalendar(){
 }
 function delHabit(){
   if(!ui.delArm){ui.delArm=true;$('delBtn').textContent='Tap again to delete for good';return}
-  D.habits=D.habits.filter(x=>x.id!==ui.edit);delete D.log[ui.edit];save();toast('Habit deleted');location.hash='#today';
+  {const g=D.habits.find(x=>x.id===ui.edit);if(g)cancelReminders(g)}D.habits=D.habits.filter(x=>x.id!==ui.edit);delete D.log[ui.edit];save();toast('Habit deleted');location.hash='#today';
 }
 
 /* ---------- calendar ---------- */
@@ -320,21 +339,22 @@ function renderFriends(){
 async function invite(){
   const name=$('myName').value.trim();if(!name){$('myName').focus();return toast('Add your name first')}
   D.me.name=name;save();const h=D.habits.find(x=>x.id===ui.share);if(!h)return;
-  const s=streak(h),url=location.origin+location.pathname+'?f='+b64e({i:D.me.id,n:name,h:h.name,e:h.emoji,c:h.color,s,b:Math.max(h.best||0,s),t:Date.now()});
+  const s=streak(h),url=appURL()+'?f='+b64e({i:D.me.id,n:name,h:h.name,e:h.emoji,c:h.color,s,b:Math.max(h.best||0,s),t:Date.now()});
   const text=`${name} is on a ${s}-day "${h.name}" streak in Daily Dots. Tap to add it, then send me yours!`;
+  try{if(NATIVE&&PL.Share){await PL.Share.share({title:'Daily Dots',text,url,dialogTitle:'Invite a friend'});return}}catch(e){if(/cancel/i.test(e&&e.message||''))return}
   try{if(navigator.share){await navigator.share({title:'Daily Dots',text,url});return}}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(text+' '+url);toast('Invite link copied. Paste it in a text.')}catch(e){toast('Could not share. Try again.')}
 }
-function readInvite(){
-  const q=new URLSearchParams(location.search),f=q.get('f');if(!f)return;
-  history.replaceState(null,'',location.pathname+'#friends');
+function readInvite(raw){
+  let f;if(raw){const m=String(raw).match(/[?&]f=([A-Za-z0-9_-]+)/);f=m&&m[1];if(!f)return toast('Paste the whole invite link')}
+  else{f=new URLSearchParams(location.search).get('f');if(!f)return;history.replaceState(null,'',location.pathname+'#friends')}
   try{const o=b64d(f);if(!o||!o.i||!o.n||!o.h)throw 0;
     if(o.i===D.me.id){toast('That is your own invite link');return}
     const c=/^#[0-9a-f]{6}$/i.test(o.c)?o.c:'#18a957';
     const v={i:String(o.i).slice(0,20),n:String(o.n).slice(0,24),h:String(o.h).slice(0,40),e:String(o.e||'⭐').slice(0,4),c,s:+o.s||0,b:+o.b||0,t:+o.t||Date.now()};
     const j=D.friends.findIndex(x=>x.i===v.i&&x.h===v.h);
     if(j>=0){if(D.friends[j].t>v.t){toast('You already have a newer update');return}D.friends[j]=v}else D.friends.push(v);
-    save();setTimeout(()=>toast(`Added ${v.n}'s ${v.h} streak. Send yours back!`),300);
+    save();setTimeout(()=>toast(`Added ${v.n}'s ${v.h} streak. Send yours back!`),300);if(raw)renderFriends();
   }catch(e){toast('That invite link looks broken')}
 }
 
@@ -342,7 +362,7 @@ function readInvite(){
 let raf=0;
 function celebrate(h,n){
   $('party').style.setProperty('--c',h.color);$('pNum').textContent=n;$('pTitle').textContent=MILES[n][0];$('pText').textContent=`${h.emoji} ${h.name}: ${MILES[n][1]}`;
-  $('party').classList.add('on');try{navigator.vibrate&&navigator.vibrate([60,40,60,40,120])}catch(e){}
+  $('party').classList.add('on');try{if(NATIVE&&PL.Haptics)PL.Haptics.notification({type:'SUCCESS'});else navigator.vibrate&&navigator.vibrate([60,40,60,40,120])}catch(e){}
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const cv=$('confetti'),x=cv.getContext('2d'),W=cv.width=innerWidth,H=cv.height=innerHeight,cols=[h.color,'#f2b705','#e64980','#1c9bd8','#18a957','#fff'];
   const ps=Array.from({length:140},()=>({x:W/2,y:H/2,vx:(Math.random()-.5)*14,vy:-Math.random()*16-4,r:Math.random()*6+4,a:Math.random()*6,c:cols[Math.floor(Math.random()*cols.length)]}));
@@ -383,6 +403,7 @@ $('calBtn').onclick=addToCalendar;$('delBtn').onclick=delHabit;
 $('prevM').onclick=()=>{ui.calM=new Date(ui.calM.getFullYear(),ui.calM.getMonth()-1,1);renderCal()};
 $('nextM').onclick=()=>{ui.calM=new Date(ui.calM.getFullYear(),ui.calM.getMonth()+1,1);renderCal()};
 $('inviteBtn').onclick=invite;
+$('pasteBtn').onclick=()=>{readInvite($('pasteLink').value||' ');$('pasteLink').value=''};
 $('myName').onchange=()=>{D.me.name=$('myName').value.trim();save()};
 $('pClose').onclick=()=>{$('party').classList.remove('on');cancelAnimationFrame(raf)};
 $('copyBackup').onclick=()=>navigator.clipboard.writeText(b64e(D)).then(()=>toast('Backup copied. Paste it into Notes.'),()=>toast('Could not copy'));
@@ -391,6 +412,7 @@ addEventListener('hashchange',route);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){applyFreezes();route()}});
 
 load();applyFreezes();readInvite();route();
+if(NATIVE){$('remHint').textContent='Daily Dots will send a notification at this time on the days you picked.';D.habits.forEach(h=>scheduleReminders(h,true))}
 if('serviceWorker' in navigator&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 </script>
