@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.micahsalinas1796collab.dailydots",
+  "appName": "Daily Dots",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#ffffff"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#18a957"
+    }
+  }
+}

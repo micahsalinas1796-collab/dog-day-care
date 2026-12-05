@@ -1,0 +1,47 @@
+# Codemagic builds the Daily Dots iOS app on a cloud Mac, so no Mac is needed.
+# Setup steps are in daily-dots-ios/README.md.
+workflows:
+  daily-dots-ios:
+    name: Daily Dots iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      # The name you give your App Store Connect API key in Codemagic
+      # (Team settings > Team integrations > Developer Portal). It must match exactly.
+      app_store_connect: Daily Dots
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: io.github.micahsalinas1796collab.dailydots
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Install packages
+        script: |
+          cd daily-dots-ios
+          npm ci
+      - name: Copy the web app into the iOS project
+        script: |
+          cd daily-dots-ios
+          npm run build
+          npx cap sync ios
+      - name: Set up code signing
+        script: |
+          xcode-project use-profiles --project daily-dots-ios/ios/App/App.xcodeproj
+      - name: Set build number
+        script: |
+          # Every upload needs a higher build number; Codemagic counts builds for us.
+          cd daily-dots-ios/ios/App
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" App.xcodeproj/project.pbxproj
+      - name: Build the app
+        script: |
+          xcode-project build-ipa \
+            --project daily-dots-ios/ios/App/App.xcodeproj \
+            --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
