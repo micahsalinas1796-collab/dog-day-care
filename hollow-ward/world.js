@@ -1,6 +1,6 @@
 /* The building: map, textures, lights and collision. */
 const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),rnd=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const CELL=4,WALL_H=6;
+const CELL=4,WALL_H=6,SWING_Y=3.9;
 /* # wall  . floor  c crate  C tall locker block  T tank  D desk  P walkway you can go under or over
    B breaker  E exit  S survivor start  M monster start */
 const MAP=[
@@ -67,7 +67,7 @@ class Batch{constructor(){this.m=new Map()}
   const o=new T.BufferGeometry();for(const [k,a,s] of [['position',P,3],['normal',N,3],['uv',U,2]])o.setAttribute(k,new T.Float32BufferAttribute(a,s));return o}}
 
 /* ---------- Build ---------- */
-const solids=[],grid=new Map(),lamps=[],breakers=[];
+const swings=[],pipes=[],solids=[],grid=new Map(),lamps=[],breakers=[];
 function solid(x,z,w,d,y0,y1,full){const s={x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,y0,y1,full};solids.push(s);const k=Math.round(x/CELL)+','+Math.round(z/CELL);(grid.get(k)||grid.set(k,[]).get(k)).push(s);return s}
 let exitDoor,exitSolid,exitLight;
 {const b=new Batch();
@@ -96,6 +96,11 @@ for(const [c,r] of cellsOf('B')){const [i,j]=[[-1,0],[1,0],[0,-1],[0,1]].find(([
 {const [c,r]=cellsOf('E')[0],x=c*CELL-1.8,z=r*CELL;exitSolid=solid(x,z,.5,CELL,0,WALL_H,true);solid(c*CELL+2.2,z,.4,CELL,0,WALL_H,true);
  exitDoor=new T.Group();new Batch().add(M.metal,G3.box,0,1.6,0,.4,3.2,4).add(M.wall,G3.box,0,4.6,0,.5,2.8,4).add(M.dark,G3.box,-.25,1.5,0,.1,.25,3).build(exitDoor);exitDoor.position.set(x,0,z);scene.add(exitDoor);
  exitLight=new T.Mesh(G3.box,new T.MeshBasicMaterial({color:0x5a0a05,fog:false}));exitLight.scale.set(.15,.35,1.6);exitLight.position.set(x-.35,3.7,z);scene.add(exitLight)}
+// parkour: low pipes to slide under or jump over, and ceiling bars to swing from
+{const p=new Batch(),rust=new T.MeshPhongMaterial({map:metalTex,color:lin('#d08a3a'),specular:0x666666,shininess:40});let n=0;
+MAP.forEach((row,r)=>[...row].forEach((k,c)=>{if(k!=='.')return;const ns=at(c,r-1)==='#'&&at(c,r+1)==='#',ew=at(c-1,r)==='#'&&at(c+1,r)==='#',x=c*CELL,z=r*CELL;
+ if(ns!==ew&&++n%5===2){const s=solid(x,z,ns?.4:CELL,ns?CELL:.4,.8,1.45);s.bar=true;pipes.push(V(x,1,z));for(const y of [.98,1.28])p.add(M.metal,G3.cyl,x,y,z,.15,CELL,.15,ns?Math.PI/2:0,0,ns?0:Math.PI/2);return}
+ if((c+r)%2===0&&(ns!==ew||!ns)){const alongZ=ns||!ew&&r%2===0;swings.push({x,z,alongZ});p.add(rust,G3.cyl,x,SWING_Y,z,.07,3.4,.07,alongZ?Math.PI/2:0,0,alongZ?0:Math.PI/2);for(const s of [-1.5,1.5])p.add(M.dark,G3.cyl,x+(alongZ?0:s),(WALL_H+SWING_Y)/2,z+(alongZ?s:0),.035,WALL_H-SWING_Y,.035)}}));p.build(scene)}
 // blood, and things people wrote
 const blood=canvasTex(256,256,(g,w)=>{for(let i=0;i<60;i++){g.fillStyle=`rgba(${50+sr()*50|0},2,4,${.4+sr()*.5})`;const a=sr()*7,d=sr()*sr()*110;g.beginPath();g.ellipse(128+Math.cos(a)*d,128+Math.sin(a)*d,3+sr()*24,3+sr()*16,sr()*3,0,7);g.fill()}});
 const bm=new T.MeshPhongMaterial({map:blood,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,shininess:90,specular:0x551111});
@@ -123,19 +128,35 @@ function lights(t,pos,panic,dead){
 const near=p=>{const [c,r]=cellOf(p),o=[];for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){const g=grid.get((c+i)+','+(r+j));if(g)for(const s of g)if(!s.off)o.push(s)}return o};
 const RAD=.5,GRAV=18;
 function collide(e){e.ground=e.p.y<=RAD+.03;e.wall=null;if(e.p.y<RAD){e.p.y=RAD;if(e.v.y<0)e.v.y=0}if(e.p.y>WALL_H-.6){e.p.y=WALL_H-.6;if(e.v.y>0)e.v.y=0}
- for(const s of near(e.p)){const p=e.p,cx=clamp(p.x,s.x0,s.x1),cy=clamp(p.y,s.y0,s.y1),cz=clamp(p.z,s.z0,s.z1);let x=p.x-cx,y=p.y-cy,z=p.z-cz,d=Math.hypot(x,y,z);
+ for(const s of near(e.p)){if(s.bar&&(e.role==='m'||e.slide>0))continue;const p=e.p,cx=clamp(p.x,s.x0,s.x1),cy=clamp(p.y,s.y0,s.y1),cz=clamp(p.z,s.z0,s.z1);let x=p.x-cx,y=p.y-cy,z=p.z-cz,d=Math.hypot(x,y,z);
   if(d>RAD+.14)continue;
   if(d<1e-5){const o=[[s.y1-p.y,0,1,0],[p.x-s.x0,-1,0,0],[s.x1-p.x,1,0,0],[p.z-s.z0,0,0,-1],[s.z1-p.z,0,0,1]].sort((a,b)=>a[0]-b[0])[0];d=-o[0];[,x,y,z]=o}else{x/=d;y/=d;z/=d}
   if(d<RAD){const k=RAD-d;p.x+=x*k;p.y+=y*k;p.z+=z*k;const vn=e.v.x*x+e.v.y*y+e.v.z*z;if(vn<0){e.v.x-=x*vn;e.v.y-=y*vn;e.v.z-=z*vn}}
-  if(y>.6)e.ground=true;else if(y>-.4&&(!e.wall||e.wall.full))e.wall={x,z,full:s.full}}}
-function move(e,wx,wz,dt){const w=Math.hypot(wx,wz),mon=e.role==='m';
+  if(y>.6)e.ground=true;else if(y>-.4&&(!e.wall||e.wall.full))e.wall={x,z,full:s.full,top:s.y1};else if(s.bar)e.wall={x,z,bar:true,top:s.y1}}
+ if(e.p.y<RAD){e.p.y=RAD;if(e.v.y<0)e.v.y=0}}
+const inPipe=p=>pipes.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.95&&p.y<1.9);
+function grabBar(p){let best=null,bd=2.15;for(const s of swings){const q=V(s.alongZ?s.x:clamp(p.x,s.x-1.5,s.x+1.5),SWING_Y,s.alongZ?clamp(p.z,s.z-1.5,s.z+1.5):s.z),d=q.distanceTo(p);if(d<bd){bd=d;best=q}}return best}
+function advance(e,dt){const n=Math.max(1,Math.ceil(e.v.length()*dt/.25));for(let i=0;i<n;i++){e.p.addScaledVector(e.v,dt/n);collide(e)}}
+function move(e,wx,wz,dt){const w=Math.hypot(wx,wz),mon=e.role==='m',flat=Math.hypot(e.v.x,e.v.z);e.wallrun=0;e.swcd=(e.swcd||0)-dt;
+ if(mon&&inPipe(e.p)){wx*=.45;wz*=.45} // it has to squeeze through
+ if(e.slide>0&&(e.slide-=dt)<=0&&inPipe(e.p))e.slide=.06; // no standing up inside a pipe
+ // swinging from a ceiling bar
+ if(e.swing){if(!e.climb){e.swing=null;e.swcd=.3;e.v.multiplyScalar(1.12);e.v.y+=2.6;e.trick?.('Launch')}
+  else{e.v.y-=GRAV*dt;e.v.x+=wx*dt*1.5;e.v.z+=wz*dt*1.5;e.climbing=false;advance(e,dt);const d=e.p.clone().sub(e.swing),l=d.length()||.01;if(l>1.35){d.divideScalar(l);e.p.copy(e.swing).addScaledVector(d,Math.max(1.35,l-7*dt));const o=e.v.dot(d);if(o>0)e.v.addScaledVector(d,-o)}e.stam=Math.min(1,e.stam+dt/4);return}}
+ if(e.climb&&!mon&&!e.ground&&!e.wall&&e.swcd<=0){const b=grabBar(e.p);if(b){e.swing=b;e.slide=0;e.trick?.('Swing');return}}
+ // running into something low carries you over it
+ if(e.run>.3&&!mon&&e.ground&&e.wall&&!e.wall.full&&!e.wall.bar&&e.wall.top<1.8&&w>1&&-(e.wall.x*wx+e.wall.z*wz)/w>.7){e.v.y=7.9;e.vault={x:-e.wall.x,z:-e.wall.z,t:.6,sp:7};e.ground=false;e.trick?.('Vault')}
  const push=e.wall&&w>.5&&-(e.wall.x*wx+e.wall.z*wz)/w>.6;
  const climb=e.wall&&(mon?push&&!e.wall.full:e.climb&&e.stam>0);
  if(climb){e.v.set(-e.wall.x*1.5+(mon?0:wx*.35),mon?3.1:3.5,-e.wall.z*1.5+(mon?0:wz*.35));e.vault={x:-e.wall.x,z:-e.wall.z,t:.25};if(!mon)e.stam=Math.max(0,e.stam-dt/3)}
- else{const k=Math.min(1,(e.ground?12:3)*dt);e.v.x+=(wx-e.v.x)*k;e.v.z+=(wz-e.v.z)*k;
-  if(e.vault&&(e.vault.t-=dt)>0&&!e.wall&&!e.ground){e.v.x=e.vault.x*3.6;e.v.z=e.vault.z*3.6;e.v.y=Math.max(e.v.y,3.6);e.vault=null}
-  e.v.y-=GRAV*dt;if(e.ground)e.stam=Math.min(1,e.stam+dt/2.5)}
- e.climbing=!!climb;const n=Math.max(1,Math.ceil(e.v.length()*dt/.25));for(let i=0;i<n;i++){e.p.addScaledVector(e.v,dt/n);collide(e)}}
+ else{const keep=!e.ground&&flat>w&&w>1&&(e.v.x*wx+e.v.z*wz)>.6*flat*w,k=e.slide>0&&!e.bot?0:Math.min(1,(e.ground?12:keep?.5:3)*dt);if(e.slide>0&&!e.bot){e.v.x*=Math.exp(-.7*dt);e.v.z*=Math.exp(-.7*dt)}
+e.v.x+=(wx-e.v.x)*k;e.v.z+=(wz-e.v.z)*k;
+  if(e.vault&&(e.vault.t-=dt)>0&&!e.wall&&!e.ground){e.v.x=e.vault.x*(e.vault.sp||3.6);e.v.z=e.vault.z*(e.vault.sp||3.6);e.v.y=Math.max(e.v.y,e.vault.sp?1:3.6);e.vault=null}
+  const along=e.wall&&flat>4.5&&w>1&&(e.v.x*wx+e.v.z*wz)>.5*flat*w;
+  if(!mon&&!e.bot&&!e.ground&&e.wall?.full&&along&&e.v.y<3.5&&e.wr>0){if(!e.wrOn)e.trick?.('Wall run');e.wrOn=true;e.wr-=dt;e.v.y+=(.5-e.v.y)*Math.min(1,9*dt);e.v.x-=e.wall.x*.6;e.v.z-=e.wall.z*.6;e.wallrun=Math.sign(e.wall.x*-e.v.z+e.wall.z*e.v.x)||1}
+  else{e.v.y-=GRAV*dt;if(e.wrOn&&!e.wall)e.wrOn=false}
+  if(e.ground){e.wr=1.15;e.wrOn=false}if(e.ground)e.stam=Math.min(1,e.stam+dt/2.5)}
+ e.climbing=!!climb;advance(e,dt)}
 function sees(a,b){const n=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.8);for(let i=1;i<n;i++)if(at(Math.round((a.x+(b.x-a.x)*i/n)/CELL),Math.round((a.z+(b.z-a.z)*i/n)/CELL))==='#')return false;return true}
 /* how many steps every cell is from one place: used by the AI to find its way */
 function field(c,r){const f=new Int16Array(COLS*ROWS).fill(-1);if(at(c,r)==='#')return f;const q=[[c,r]];f[r*COLS+c]=0;for(let i=0;i<q.length;i++){const [x,y]=q[i];for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){const X=x+a,Y=y+b;if(walk(X,Y)&&f[Y*COLS+X]<0){f[Y*COLS+X]=f[y*COLS+x]+1;q.push([X,Y])}}}return f}

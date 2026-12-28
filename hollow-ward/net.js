@@ -1,5 +1,5 @@
 /* Online play. Phones connect straight to whoever hosts the ward; a free matchmaking service only introduces them. */
-const PREFIX='hollow-ward-v1-',PUBLIC_WARDS=8,MAX_PLAYERS=8;
+const PREFIX='hollow-ward-v2-',PUBLIC_WARDS=8,MAX_PLAYERS=8;
 const VOICE_IN_PUBLIC=false; // voice only works in private servers, so strangers can't talk to anyone
 const Net={peer:null,conns:new Map(),up:null,mic:null,calls:new Map(),heard:new Map(),muted:new Set(),priv:false,job:0,
  opts(){const b=new URLSearchParams(location.search).get('broker');return b?{host:b.split(':')[0],port:+b.split(':')[1],path:'/',secure:false}:{}},

@@ -43,12 +43,13 @@ function stretch(o,a,b){t1.subVectors(b,a);const l=t1.length()||.001;o.position.
 /* e needs: p, yaw, pitch, climbing, ground */
 function pose(e,dt,t,eye){const a=e.av,mon=a.role==='m',f=V(-Math.sin(e.yaw),0,-Math.cos(e.yaw)),r=V(-f.z,0,f.x),p=e.rp;
  a.last??=p.clone();const v=t3.subVectors(p,a.last).divideScalar(Math.max(dt,.001)).clone();a.last.copy(p);const flat=Math.hypot(v.x,v.z),sp=Math.min(8,flat+(e.climbing?Math.abs(v.y):0));a.ph+=sp*dt*(mon?1.5:2.3);a.swipe=Math.max(0,a.swipe-dt*2.4);
- const bob=Math.abs(Math.sin(a.ph))*.09*Math.min(1,sp/3);a.root.position.set(p.x,p.y+bob,p.z);a.root.rotation.set(mon?-.16-sp*.02:-sp*.03,e.yaw,Math.sin(a.ph)*.08*Math.min(1,sp/3),'YXZ');
+ const bob=Math.abs(Math.sin(a.ph))*.09*Math.min(1,sp/3);a.root.position.set(p.x,p.y+bob-(e.slid?.3:0),p.z);a.root.rotation.set(e.slid?.9:mon?-.16-sp*.02:-sp*.03,e.yaw,Math.sin(a.ph)*.08*Math.min(1,sp/3),'YXZ');
  a.head.rotation.set(clamp(e.pitch,-.7,.7)+(mon?.12:0),Math.sin(t*.7)*.12,mon?Math.sin(t*1.3)*.16+(Math.sin(t*9)>.96?.35:0):0);if(a.head.jaw)a.head.jaw.rotation.x=-.2-a.swipe*.8-Math.max(0,Math.sin(t*1.7))*.25;
  a.tails.forEach((g,i)=>g.rotation.set(sp*.12+Math.sin(t*2+i)*.15,0,Math.sin(t*1.6+i*2)*.2));
  const mv=flat>.4?V(v.x/flat,0,v.z/flat):f;
  for(const m of a.arms){const sh=a.own?eye.clone().addScaledVector(r,m.s*.36).addScaledVector(f,-.05).add(V(0,-.38,0)):p.clone().addScaledVector(r,m.s*(mon?.36:.3)).add(V(0,(mon?1.2:.34)+bob,0)),c=a.ph+(m.s>0?Math.PI:0),k=Math.min(1,sp/2.5),to=p.clone().addScaledVector(r,m.s*(a.own?(mon?.4:.3):mon?.62:.5));
-  if(e.climbing)to.addScaledVector(f,.55).add(V(0,.75+Math.cos(c)*.4+(mon?.8:0),0));
+  if(e.swing)to.copy(e.swing).addScaledVector(r,m.s*.24);
+  else if(e.climbing)to.addScaledVector(f,.55).add(V(0,.75+Math.cos(c)*.4+(mon?.8:0),0));
   else if(!e.ground)to.addScaledVector(f,.5).add(V(0,.7+(mon?.8:0),0));
   else to.addScaledVector(f,a.own?(mon?1.25:.95):.45).addScaledVector(mv,Math.cos(c)*(a.own?.3:.55)*k).add(V(0,-.44+Math.max(0,-Math.sin(c))*.42*k+(a.own?(mon?1.3:.72):0),0));
   if(a.swipe>0){const q=Math.sin(a.swipe*Math.PI);to.lerp(sh.clone().addScaledVector(f,1.5).addScaledVector(r,-m.s*(.5-a.swipe)*1.2).add(V(0,.1+a.swipe*.5,0)),q)}

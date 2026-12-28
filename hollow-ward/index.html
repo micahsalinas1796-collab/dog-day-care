@@ -61,6 +61,11 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--blood)}
 .pad button.down{background:var(--bone);color:#111}
 .pad button.big{width:102px;height:102px;right:0;bottom:0;font-size:19px}
 .pad button:nth-child(2){right:116px;bottom:6px}.pad button:nth-child(3){right:14px;bottom:114px}
+.pad button:nth-child(4){right:14px;bottom:212px}
+.gp :focus{outline:3px solid #fff;outline-offset:3px}
+.gp .pad,.gp #stick{display:none}
+#trick{position:absolute;left:0;right:0;top:63%;text-align:center;font-size:21px;color:#fff;text-shadow:0 1px 5px #000;opacity:0;transition:opacity .25s}
+#ask{position:absolute;left:50%;top:calc(64px + var(--t));transform:translateX(-50%);width:min(330px,92%);background:#101713;padding:12px;text-align:center;pointer-events:auto;z-index:4}#ask div{display:flex;gap:8px;margin-top:8px}#ask .btn{margin:0;min-height:46px}
 .pad.mon button{border-color:#d3161a;background:rgba(60,4,6,.7)}.pad.mon button.down{background:#d3161a;color:#fff}
 .pad button.cool{opacity:.38}
 #use.hot{background:#1f7a3c;border-color:#7dffa6}
@@ -78,9 +83,9 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--blood)}
  <div id="info"><div id="clock"></div><div id="goal"></div></div>
  <div id="feed" aria-live="polite"></div><div id="aim"></div><div id="say" role="status"></div>
  <div id="stick"><i></i></div>
- <div class="pad" id="padS"><button class="big" id="jump">JUMP</button><button id="climb">CLIMB</button><button id="use">USE</button></div>
+ <div class="pad" id="padS"><button class="big" id="jump">JUMP</button><button id="climb">GRAB</button><button id="slideB">SLIDE</button><button id="use" hidden>USE</button></div>
  <div class="pad mon" id="padM" hidden><button class="big" id="claw">CLAW</button><button id="pounce">POUNCE</button><button id="sense">SENSE</button></div>
- <div id="bar"><i></i></div><div id="work" hidden><span>Restoring power</span><div><i></i></div></div>
+ <div id="trick"></div><div id="ask" hidden><span></span><div><button class="btn" id="askY">Accept</button><button class="btn alt" id="askN">Ignore</button></div></div><div id="bar"><i></i></div><div id="work" hidden><span>Restoring power</span><div><i></i></div></div>
  <div id="tools"><button id="mic" hidden>Mic off</button><button id="chat">Chat</button><button id="who">Players</button><button id="menuB" aria-label="Menu">II</button></div>
 </div>
 <form id="chatbar" hidden><input type="text" id="chatin" maxlength="120" autocomplete="off" aria-label="Message" placeholder="Say something"><button>Send</button></form>
@@ -92,7 +97,7 @@ input[type=checkbox]{width:26px;height:26px;accent-color:var(--blood)}
 <section class="page sheet" id="priv" hidden><div class="card"><h2>Private server</h2><p>Only people with your code can get in.</p><button class="btn" id="make">Make a server</button><p style="margin:24px 0 6px">Have a code?</p><input type="text" id="code" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="Server code" placeholder="ABC123"><button class="btn" id="joinB">Join</button><button class="btn alt" data-go="menu">Back</button></div></section>
 <section class="page sheet" id="you" hidden><div class="card"><h2>Your survivor</h2><label for="name">Name other players see. Don't use your real one.</label><input type="text" id="name" maxlength="14" autocomplete="off"><div id="suits" role="group" aria-label="Suit color"></div><button class="btn" data-go="menu">Done</button></div></section>
 <section class="page sheet" id="how" hidden><div class="card"><h2>How to survive</h2>
- <p>You have two arms and no legs. Left thumb moves. Drag the right side to look.</p><p><b>Survivor.</b> Find the 4 breakers and hold USE at each one. When all 4 are on, the exit opens. JUMP onto crates. Hold CLIMB against a wall to pull yourself up until your grip runs out.</p><p><b>Monster.</b> CLAW to catch someone up close. POUNCE to leap. SENSE shows you where they hide. Anyone you catch turns into a monster too.</p><p>On a computer: WASD, mouse, Space, Shift to climb, E to use. As the monster: click to claw, Space to pounce, Q to sense.</p><button class="btn" data-go="menu">Back</button></div></section>
+ <p>You have two arms and no legs. Left thumb moves. Drag the right side to look.</p><p><b>Survivor.</b> Find the 4 breakers and hold USE at each one. When all 4 are on, the exit opens. Hold GRAB on a wall to climb until your grip runs out.</p><p><b>Parkour.</b> Push the stick all the way and you keep getting faster. Run at crates to vault them. SLIDE under pipes, then JUMP for a long jump. Jump along a wall to run on it, and JUMP again to kick off. In the air near an orange bar, hold GRAB to swing and let go to launch. Chain moves to go even faster.</p><p><b>Monster.</b> CLAW to catch someone up close. POUNCE to leap. SENSE shows you where they hide. Anyone you catch turns into a monster too.</p><p>On a computer: WASD, mouse, Space, Shift to grab, C to slide, E to use. As the monster: click to claw, Space to pounce, Q to sense.</p><p><b>PS5 or Xbox controller.</b> Pair it with your phone or computer by Bluetooth and press a button. Sticks move and look. Cross or A jumps, Circle or B slides, R2 or RT grabs, Square or X uses. As the monster: R2 or RT claws, Cross or A pounces, Triangle or Y senses.</p><button class="btn" data-go="menu">Back</button></div></section>
 <section class="page sheet" id="set" hidden><div class="card"><h2>Settings</h2>
  <label class="row"><span>Look speed</span><input type="range" id="sens" min="2" max="14"></label><label class="row"><span>Brightness</span><input type="range" id="bright" min="1" max="10"></label><label class="row"><span>Volume</span><input type="range" id="vol" min="0" max="10"></label>
  <label class="row"><span>Less flicker</span><input type="checkbox" id="calm"></label><button class="btn" data-go="back">Done</button></div></section>
