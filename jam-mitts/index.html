@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jam Mitts</title>
+<meta name="claude:search" content="Jam Mitts is a 3D tag game for phones. You play a round dough creature with giant oven mitts, swiping with both thumbs to pull yourself along, climb pancake towers and leap between toast bridges on a floating breakfast island while computer players chase you with jam. Arm-swinging parkour and tag, bright and cartoony.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titan+One&family=Nunito:wght@700;900&display=swap">
+<style>
+:root{color-scheme:light;--plum:#4a1237;--jam:#d81e5b;--cream:#fff3d6;--butter:#ffd23f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#5cc8ee;color:var(--plum);font:700 16px/1.4 Nunito,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}
+h1,h2,.big,button{font-family:'Titan One',Nunito,sans-serif;font-weight:400}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;overflow-y:auto;touch-action:pan-y;
+ padding:calc(28px + env(safe-area-inset-top)) 20px calc(22px + env(safe-area-inset-bottom))}
+h1{font-size:clamp(52px,17vmin,104px);line-height:.9;margin:0;color:var(--cream);text-shadow:0 5px 0 var(--jam),0 10px 0 var(--plum)}
+.screen p{margin:14px auto 0;max-width:22em}
+.panel{background:var(--cream);border-radius:26px;padding:18px;width:min(430px,100%);box-shadow:0 7px 0 var(--plum)}
+.panel h2{margin:0 0 8px;font-size:30px;line-height:1.05}
+button{border:0;border-radius:18px;min-height:52px;padding:8px 20px;font-size:20px;color:var(--plum);background:var(--butter);box-shadow:0 5px 0 #c98a00;cursor:pointer;touch-action:manipulation}
+button.main{background:var(--jam);color:#fff;box-shadow:0 5px 0 #8c0d38;font-size:25px}
+button:active{transform:translateY(4px);box-shadow:none}
+button:focus-visible,input:focus-visible{outline:4px solid #1467a8;outline-offset:3px}
+.row{display:flex;gap:12px}.row button{flex:1}.row .main{flex:1.6}
+#cols{display:flex;justify-content:center;gap:4px;margin-bottom:14px}
+#cols button{width:44px;height:44px;min-height:0;padding:0;border-radius:50%;box-shadow:none;border:4px solid transparent;background-clip:padding-box}
+#cols button[aria-pressed=true]{border-color:var(--plum)}
+#hud{position:fixed;inset:0;pointer-events:none;padding:calc(12px + env(safe-area-inset-top)) 14px 0}
+#top{display:flex;justify-content:space-between;align-items:flex-start}
+#top>div,#pause{background:var(--cream);border-radius:16px;padding:5px 14px;min-width:84px;text-align:center;font-size:13px;line-height:1.15}
+#top .big{display:block;font-size:25px;font-variant-numeric:tabular-nums}
+#pause{pointer-events:auto;min-width:52px;box-shadow:none;font-size:20px}
+#state{position:absolute;left:50%;transform:translateX(-50%);top:calc(84px + env(safe-area-inset-top));padding:5px 16px;border-radius:99px;background:var(--plum);color:#fff;white-space:nowrap}
+#state.it{background:var(--jam)}
+#msg{position:absolute;left:12px;right:12px;top:27%;text-align:center;font-size:clamp(28px,8vmin,48px);line-height:1.05;color:#fff;text-shadow:0 3px 0 var(--plum),0 0 8px var(--plum);transition:opacity .3s;opacity:0}
+#tip{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(26px + env(safe-area-inset-bottom));width:min(340px,90%);background:var(--cream);border-radius:18px;padding:10px 16px;text-align:center}
+#dir{position:absolute;left:50%;top:50%;width:0;height:0}
+#dir i{position:absolute;left:-13px;top:-128px;border:13px solid transparent;border-bottom:22px solid var(--jam);border-top:0}
+ol{list-style:none;margin:10px 0 16px;padding:0}
+li{display:flex;justify-content:space-between;padding:6px 12px;border-radius:10px}li.me{background:var(--butter)}
+label{display:flex;gap:12px;align-items:center;margin:8px 0 16px}input{flex:1;height:44px;accent-color:var(--jam);touch-action:manipulation}
+ul{margin:6px 0 14px;padding:0 0 0 20px;text-align:left}ul li{display:list-item;padding:2px 0}
+@media(max-height:480px){#title{flex-direction:row}#title .panel{width:310px}h1{font-size:68px}.screen{gap:10px;padding-top:12px}.screen p{margin-top:10px}#msg{top:34%}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="hud" hidden>
+ <div id="top"><div>Time left<span class="big" id="time">90</span></div><button id="pause" aria-label="Pause">II</button><div>Jam-free<span class="big" id="score">0</span></div></div>
+ <div id="state"></div><div id="msg" class="big" role="status"></div><div id="dir"><i></i></div><div id="tip"></div>
+</div>
+<section class="screen" id="title">
+ <div><h1>Jam<br>Mitts</h1></div>
+ <div class="panel"><div id="cols" role="group" aria-label="Dough colour"></div>
+  <div class="row"><button class="main" id="play">Play tag</button><button id="roam">Explore</button></div>
+  <p id="best">Stay jam-free for as long as you can.</p></div>
+</section>
+<section class="screen" id="paused" hidden style="justify-content:center"><div class="panel"><h2>Paused</h2>
+ <ul><li>Pull a thumb down to drag yourself forward</li><li>Swap thumbs to keep moving</li><li>Slide sideways to turn</li><li>Flick up to leap, with both thumbs to leap higher</li><li>Face a tower and pull down to climb. Hold to hang on</li></ul>
+ <label for="sens">Turn speed<input id="sens" type="range" min="3" max="12" value="6"></label>
+ <div class="row"><button class="main" id="resume">Resume</button><button id="quit">Quit</button></div></div></section>
+<section class="screen" id="over" hidden style="justify-content:center"><div class="panel"><h2 id="otitle"></h2><div>Seconds spent jam-free</div><ol id="board"></ol>
+ <div class="row"><button class="main" id="again">Play again</button><button id="home">Home</button></div></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('best').textContent='The 3D engine did not load. Check your connection and reload.';throw Error('three.js missing')}
+const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),rnd=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const store={get(k,d){try{return localStorage.getItem('jammitts.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('jammitts.'+k,v)}catch{}}};
+
+/* ---------- Tuning: change these to change how the game feels ---------- */
+const R=.7, GRAVITY=22, MAX_RUN=12.5, MAX_CLIMB=8, PULL=.02, LEAP=8.5, BIG_LEAP=12.5, BOUNCE=17, ROUND=90, TAG_DIST=1.75;
+const COLORS=['#ffc777','#8fd8d2','#c9a4ff','#ff9f7a','#a9d86e','#7db7ff'], NAMES=['Biscuit','Scone','Bagel','Pretzel'], JAM=0xd81e5b;
+
+/* ---------- Scene ---------- */
+const canvas=$('c'),gl=new T.WebGLRenderer({canvas,antialias:true});
+gl.shadowMap.enabled=true;gl.outputEncoding=T.sRGBEncoding;
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.1,400);
+scene.background=new T.Color(0x5cc8ee);scene.fog=new T.Fog(0x9fe0f3,70,220);
+scene.add(new T.HemisphereLight(0xffffff,0xffc58a,.72));
+const sun=new T.DirectionalLight(0xfff0cf,.75);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.002;
+Object.assign(sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:90});scene.add(sun,sun.target);
+const mats={},mat=c=>mats[c]??=new T.MeshLambertMaterial({color:new T.Color(c).convertSRGBToLinear()});
+const add=(geo,m,x,y,z,parent=scene,shadow=true)=>{const o=new T.Mesh(geo,typeof m==='object'?m:mat(m));o.position.set(x,y,z);o.castShadow=o.receiveShadow=shadow;parent.add(o);return o};
+const cyl=(a,b,h,n=28)=>new T.CylinderGeometry(a,b,h,n),box=(x,y,z)=>new T.BoxGeometry(x,y,z),ball=new T.SphereGeometry(1,22,16);
+
+/* ---------- World: every solid is an upright cylinder or a box ---------- */
+const solids=[];
+const cylSolid=(x,z,r,y0,y1,bounce)=>solids.push({x,z,r,y0,y1,bounce});
+const boxSolid=(x,z,w,d,y0,y1)=>solids.push({box:1,x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,y0,y1});
+function waffleTex(rep){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle='#f4b860';g.fillRect(0,0,128,128);g.fillStyle='#d98f3a';g.fillRect(16,16,96,96);g.fillStyle='#e5a24a';g.fillRect(24,28,88,84);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);t.encoding=T.sRGBEncoding;return t}
+function waffle(x,z,r,top){const side=mat('#c97b2c'),up=new T.MeshLambertMaterial({map:waffleTex(r/2)});add(cyl(r,r*.96,3,64),[side,up,side],x,top-1.5,z);cylSolid(x,z,r,top-3,top)}
+waffle(0,0,46,0);waffle(62,4,8,2);waffle(-58,-26,9,3);waffle(8,63,8,1);
+const towers=[[0,0,5,9],[16,0,3.5,9],[-16,0,3.5,9],[0,18,3.5,13],[0,-18,3.5,6],[24,20,4,5],[-24,20,4,7],[24,-20,4,11],[-24,-20,4,5]];
+for(const [x,z,r,h] of towers){
+ for(let y=0,i=0;y<h;y+=1,i++){const q=r-(i%2?.12:0);add(cyl(q,q,.72),'#f0b45c',x,y+.5,z);add(cyl(q-.12,q-.12,.3),'#b9692a',x,y+.1,z)}
+ add(cyl(r-.35,r-.35,.1),'#a64b16',x,h-.08,z);
+ for(let i=0;i<5;i++){const a=i*1.26+x,l=rnd(.8,2.2);add(new T.CylinderGeometry(.22,.3,l,8),'#a64b16',x+Math.cos(a)*(r-.08),h-l/2,z+Math.sin(a)*(r-.08))}
+ cylSolid(x,z,r,0,h);
+}
+function toast(x,z,w,d,top){add(box(w,.55,d),'#9c5a26',x,top-.3,z);add(box(w-.35,.12,d-.35),'#f7d79a',x,top-.05,z);boxSolid(x,z,w,d,top-.6,top)}
+toast(8.8,0,9.4,2.8,9);toast(-8.8,0,9.4,2.8,9);toast(0,9.8,2.8,11,9);toast(0,-10,2.8,11,6);
+toast(33,10,6,6,1.6);toast(-33,8,6,6,1.6);toast(-9,31,6,6,2.4);toast(12,-33,6,6,2.4);toast(24,0,5,5,4.5);toast(-24,0,5,5,3);
+for(const [x,z,c] of [[12,12,'#ff7a3d'],[-12,-13,'#39a9db'],[36,-6,'#39a9db'],[-36,-6,'#ff7a3d']]){
+ add(box(4,6,4),c,x,3,z);add(box(4.06,1.8,4.06),'#fff3d6',x,3,z);add(box(4,1,4),'#fff3d6',x,6.5,z);
+ const f=add(ball,'#ffd23f',x,3,z+2);f.scale.set(.7,.7,.15);boxSolid(x,z,4,4,0,7);
+}
+const pads=[[10,-10],[-10,10],[30,-10],[-30,12],[0,34],[0,-35],[41,3],[-40,-15]];
+for(const [x,z] of pads){add(cyl(2,2,.12),'#fff3d6',x,.06,z);add(box(2.3,.6,2.3),'#ffe14d',x,.4,z);cylSolid(x,z,1.5,0,.7,true)}
+for(let i=0;i<26;i++){const a=i*2.4,r=rnd(37,44),s=rnd(.35,.7);if(Math.abs(Math.cos(a)*r)>38&&i%3)continue;add(ball,i%2?'#4b4fae':'#e23b4e',Math.cos(a)*r,s*.8,Math.sin(a)*r).scale.setScalar(s)}
+const cloudMat=new T.MeshBasicMaterial({color:0xffffff,fog:false});
+for(let i=0;i<16;i++){const g=new T.Group(),a=i*.393,r=rnd(95,150);for(let j=0;j<4;j++)add(ball,cloudMat,j*6-9,rnd(-1,2),rnd(-3,3),g,false).scale.set(rnd(6,9),rnd(3,5.5),5);g.position.set(Math.cos(a)*r,rnd(-24,38),Math.sin(a)*r);g.lookAt(0,g.position.y,0);scene.add(g)}
+
+/* ---------- Characters ---------- */
+function makeBody(color){
+ const g=new T.Group(),skin=new T.MeshLambertMaterial(),b=add(ball,skin,0,0,0,g);b.scale.set(.72,.66,.7);
+ for(const s of [-1,1]){const w=add(ball,'#ffffff',s*.24,.16,-.58,g,false);w.scale.set(.17,.21,.1);add(ball,'#4a1237',s*.23,.15,-.67,g,false).scale.set(.085,.12,.05);add(ball,skin,s*.3,-.6,-.08,g).scale.set(.23,.15,.3);add(ball,'#ff8b8b',s*.44,-.05,-.52,g,false).scale.set(.1,.07,.06)}
+ const hat=add(cyl(.3,.24,.3,16),'#ffffff',0,.72,0,g);add(ball,'#ffffff',0,.93,0,g).scale.set(.4,.22,.4);hat.rotation.z=.04;
+ const drip=new T.Group();for(let i=0;i<8;i++){const a=i*.785;add(ball,JAM,Math.cos(a)*.56,.32-(i%3)*.12,Math.sin(a)*.54,drip,false).scale.set(.24,.34,.24)}g.add(drip);
+ const mark=add(new T.ConeGeometry(.38,.7,4),new T.MeshBasicMaterial({color:JAM,fog:false}),0,2,0,g,false);mark.rotation.x=Math.PI;
+ const hands=[-1,1].map(s=>{const h=new T.Group();add(ball,skin,0,0,0,h).scale.set(.27,.19,.37);add(ball,skin,-s*.25,.02,.08,h).scale.set(.12,.12,.19);add(cyl(.22,.22,.15,14),'#fff3d6',0,0,.36,h).rotation.x=Math.PI/2;scene.add(h);return h});
+ scene.add(g);return{g,skin,drip,mark,hands,color}
+}
+function makeEnt(name,color,bot){return{name,color,bot,p:V(),v:V(),yaw:0,pull:0,hold:false,leap:0,ground:null,wall:null,coy:0,climb:0,free:0,frozen:0,immune:0,stride:0,plant:[null,null],look:makeBody(color),ai:{goal:V(),t:0,stuck:0,last:V(),dodge:0}}}
+const me=makeEnt('You',+store.get('color',0)%COLORS.length||0,false);
+const bots=NAMES.map((n,i)=>makeEnt(n,0,true)),all=[me,...bots];
+let it=null;
+function paint(){bots.forEach((b,i)=>b.color=(me.color+1+i)%COLORS.length);for(const e of all){const on=e===it;e.look.skin.color.set(on?0xff6b95:COLORS[e.color]).convertSRGBToLinear();e.look.drip.visible=on;e.look.mark.visible=on&&e!==me}}
+
+/* ---------- Physics ---------- */
+const fwd=e=>V(-Math.sin(e.yaw),0,-Math.cos(e.yaw));
+function touch(p,s){ // surface normal and distance from p to a solid
+ let nx,ny,nz,d;const cy=clamp(p.y,s.y0,s.y1);let cx,cz;
+ if(s.box){cx=clamp(p.x,s.x0,s.x1);cz=clamp(p.z,s.z0,s.z1)}
+ else{const dx=p.x-s.x,dz=p.z-s.z,l=Math.hypot(dx,dz)||1e-6,k=Math.min(1,s.r/l);cx=s.x+dx*k;cz=s.z+dz*k}
+ nx=p.x-cx;ny=p.y-cy;nz=p.z-cz;d=Math.hypot(nx,ny,nz);
+ if(d>1e-5)return{x:nx/d,y:ny/d,z:nz/d,d};
+ // centre is inside: leave by the nearest face
+ const up=s.y1-p.y,down=p.y-s.y0;let best=up,n={x:0,y:1,z:0};if(down<best){best=down;n={x:0,y:-1,z:0}}
+ if(s.box){for(const [q,x,z] of [[p.x-s.x0,-1,0],[s.x1-p.x,1,0],[p.z-s.z0,0,-1],[s.z1-p.z,0,1]])if(q<best){best=q;n={x,y:0,z}}}
+ else{const dx=p.x-s.x,dz=p.z-s.z,l=Math.hypot(dx,dz)||1e-6;if(s.r-l<best){best=s.r-l;n={x:dx/l,y:0,z:dz/l}}}
+ return{...n,d:-best};
+}
+function collide(e){
+ e.ground=e.wall=null;
+ for(const s of solids){const n=touch(e.p,s);if(n.d>R+.1)continue;
+  if(n.d<R){const k=R-n.d;e.p.x+=n.x*k;e.p.y+=n.y*k;e.p.z+=n.z*k;
+   const vn=e.v.x*n.x+e.v.y*n.y+e.v.z*n.z;
+   if(vn<0){if(s.bounce&&n.y>.6){e.v.y=BOUNCE;if(e===me)sfx('boing');return}
+    if(vn<-9&&n.y>.6&&e===me)sfx('thud');e.v.x-=n.x*vn;e.v.y-=n.y*vn;e.v.z-=n.z*vn}}
+  if(n.y>.6)e.ground=n;else if(n.y>-.4)e.wall=n;}
+}
+function step(e,dt){
+ const f=fwd(e),stuck=e.frozen>0;
+ const facing=e.wall&&-(e.wall.x*f.x+e.wall.z*f.z)>.35;
+ const climbing=!stuck&&facing&&e.hold&&(e.pull>.5||!e.ground);
+ if(e.ground||climbing)e.coy=.12;else e.coy-=dt;
+ if(climbing){
+  e.v.y+=(clamp(e.pull,0,MAX_CLIMB)-e.v.y)*Math.min(1,16*dt);e.v.x=-e.wall.x*2;e.v.z=-e.wall.z*2;if(e.pull>1)e.climb=.22;
+ }else{
+  if(e.climb>0&&!e.wall&&!e.ground&&e.hold){e.v.x=f.x*5;e.v.z=f.z*5;e.v.y=Math.max(e.v.y,5);e.climb=0}
+  e.climb-=dt;e.v.y-=GRAVITY*dt;
+  if(e.ground){
+   if(stuck){e.v.x*=.8;e.v.z*=.8}
+   else if(e.hold&&e.pull>.5){const s=Math.min(e.pull,MAX_RUN),k=Math.min(1,12*dt);e.v.x+=(f.x*s-e.v.x)*k;e.v.z+=(f.z*s-e.v.z)*k}
+   else{const k=Math.exp(-(e.hold?5:1.5)*dt);e.v.x*=k;e.v.z*=k}
+  }
+ }
+ if(e.leap&&!stuck){if(e.coy>0){e.v.y=e.leap;if(!climbing){const s=Math.max(5,Math.hypot(e.v.x,e.v.z));e.v.x=f.x*s;e.v.z=f.z*s}e.coy=0;e.climb=0;e.plant=[null,null];if(e===me)sfx('leap')}e.leap=0}
+ const n=Math.max(1,Math.ceil(e.v.length()*dt/.35));
+ for(let i=0;i<n;i++){e.p.addScaledVector(e.v,dt/n);collide(e)}
+ if(e.p.y<-22){e.p.set(rnd(-6,6),16,rnd(24,30));e.v.set(0,0,0);if(e===me&&mode!=='title')say('Splash! Back you go')}
+ e.frozen-=dt;e.immune-=dt;
+}
+
+/* ---------- Computer players ---------- */
+const spots=[...towers.map(([x,z,,h])=>V(x,h+R,z)),V(33,2.3,10),V(-33,2.3,8),V(-9,3,31),V(12,3,-33),V(38,.7,18),V(-38,.7,-20),V(18,.7,-36),V(-20,.7,36)];
+function think(e,dt){
+ const a=e.ai;a.t-=dt;a.dodge-=dt;
+ if(e===it){
+  if(a.t<=0||!a.who||a.who.immune>0){a.who=all.filter(o=>o!==e&&o.immune<=0).sort((x,y)=>x.p.distanceTo(e.p)-y.p.distanceTo(e.p))[0]||me;a.t=3}
+  a.goal.copy(a.who.p);
+ }else if(a.t<=0||a.goal.distanceTo(e.p)<2.5){
+  const danger=it||me;a.goal.copy(spots.map(s=>[s,(it?s.distanceTo(danger.p)*.8:0)-s.distanceTo(e.p)*.35+rnd(0,22)]).sort((x,y)=>y[1]-x[1])[0][0]);a.t=rnd(4,7);
+ }
+ let dx=a.goal.x-e.p.x,dz=a.goal.z-e.p.z;const l=Math.hypot(a.goal.x,a.goal.z);
+ if(l>43){dx=a.goal.x*43/l-e.p.x;dz=a.goal.z*43/l-e.p.z}
+ let want=Math.atan2(-dx,-dz);
+ const rise=a.goal.y>e.p.y+.8;
+ if(e!==it&&it&&it.p.distanceTo(e.p)<7&&!e.wall)want=Math.atan2(-(e.p.x-it.p.x)-dx*.15,-(e.p.z-it.p.z)-dz*.15);
+ const edge=Math.hypot(e.p.x,e.p.z);if(edge>42&&edge<50)want=Math.atan2(e.p.x,e.p.z);
+ if(a.dodge>0)want=a.away;
+ else if(e.wall&&e.ground&&!rise){a.away=want+(e.name.length%2?1.5:-1.5);a.dodge=.45}
+ const turn=Math.atan2(Math.sin(want-e.yaw),Math.cos(want-e.yaw));e.yaw+=clamp(turn,-6*dt,6*dt);
+ e.hold=true;e.pull=e.wall&&!e.ground?5.5:e===it?9.4:8.2;
+ if(e.ground&&Math.random()<dt*(e===it&&a.goal.distanceTo(e.p)<6?1.2:.25))e.leap=LEAP;
+ a.stuck+=dt;if(a.stuck>1.4){if(e.p.distanceTo(a.last)<1.2&&e.frozen<=0){a.away=rnd(-3.1,3.1);a.dodge=.7;e.leap=LEAP;if(e!==it)a.t=0}a.last.copy(e.p);a.stuck=0}
+}
+
+/* ---------- Thumbs, mouse and keyboard ---------- */
+const hands=new Map(),keys={};let sens=+store.get('sens',6),flickTimer=0;
+$('sens').value=sens;
+function turn(a){me.yaw+=a;const c=Math.cos(a*.8),s=Math.sin(a*.8),{x,z}=me.v;me.v.x=x*c+z*s;me.v.z=z*c-x*s}
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();if(mode==='title'||paused)return;try{canvas.setPointerCapture(e.pointerId)}catch{}
+ const used=[...hands.values()].map(h=>h.side);let side=e.clientX<innerWidth/2?0:1;if(used.includes(side))side=1-side;if(used.length>1)return;
+ hands.set(e.pointerId,{side,x:e.clientX,y:e.clientY,dy:0,speed:0,t:e.timeStamp})});
+canvas.addEventListener('pointermove',e=>{const h=hands.get(e.pointerId);if(!h)return;
+ const dx=e.clientX-h.x,dy=e.clientY-h.y,dt=Math.max(1,e.timeStamp-h.t);h.x=e.clientX;h.y=e.clientY;h.t=e.timeStamp;h.dy+=dy;
+ h.speed+=(dy/dt*1000-h.speed)*.5;turn(-dx*sens*.001)});
+const drop=e=>{const h=hands.get(e.pointerId);if(!h)return;hands.delete(e.pointerId);me.plant[h.side]=null;
+ if(e.type==='pointerup'&&h.speed<-380&&e.timeStamp-h.t<160){
+  if(flickTimer>0){me.leap=BIG_LEAP;flickTimer=0}else flickTimer=.07; // short wait to see if the other thumb flicks too
+ }};
+for(const t of ['pointerup','pointercancel'])canvas.addEventListener(t,drop);
+for(const t of ['touchstart','touchmove'])canvas.addEventListener(t,e=>e.preventDefault(),{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+const letGo=()=>{hands.clear();for(const k in keys)keys[k]=0;me.hold=false;me.pull=0;me.plant=[null,null]};
+addEventListener('keydown',e=>{if(mode==='title'||mode==='over')return;if(e.code==='Escape'){setPause(!paused);return}if(paused)return;
+ if(e.code==='Space'&&!e.repeat)me.leap=e.shiftKey?BIG_LEAP:LEAP+1.5;if(/^(Arrow|Space)/.test(e.code))e.preventDefault();keys[e.code]=1});
+addEventListener('keyup',e=>{keys[e.code]=0});
+function readInput(dt){
+ let pull=0,hold=false;
+ for(const h of hands.values()){const s=h.dy*PULL/dt;h.dy=0;if(s>pull)pull=s;if(s>-3)hold=true}
+ if(keys.KeyW||keys.ArrowUp){pull=10;hold=true}
+ if(keys.KeyA||keys.ArrowLeft)turn(2.6*dt);if(keys.KeyD||keys.ArrowRight)turn(-2.6*dt);
+ me.pull+=(pull-me.pull)*Math.min(1,22*dt);me.hold=hold;
+ if(flickTimer>0&&(flickTimer-=dt)<=0)me.leap=LEAP;
+ for(const h of hands.values()){const pl=me.plant[h.side];if((me.ground||me.wall)&&(!pl||pl.distanceTo(me.p)>1.9))me.plant[h.side]=reach(me,h.side)}
+}
+function reach(e,side){const f=fwd(e),s=side?1:-1,r=V(-f.z,0,f.x);
+ if(e.wall&&!e.ground)return e.p.clone().add(V(-e.wall.x*.62,.95,-e.wall.z*.62)).addScaledVector(r,s*.5);
+ return e.p.clone().addScaledVector(f,1.25).addScaledVector(r,s*.75).add(V(0,-.55,0))}
+
+/* ---------- Sound (made in code, no files) ---------- */
+let ac;function sfx(k){if(!ac)return;const [a,b,d,type,v]={leap:[260,520,.13,'sine',.13],boing:[150,620,.3,'triangle',.2],thud:[120,50,.12,'sine',.3],tag:[700,140,.35,'sawtooth',.12],good:[440,880,.3,'triangle',.18],pat:[190,90,.05,'sine',.14]}[k];
+ const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start();o.stop(t+d)}
+function wake(){try{ac??=new (window.AudioContext||webkitAudioContext)();ac.resume()}catch{}}
+
+/* ---------- Game flow ---------- */
+let mode='title',paused=false,time=0,msgT=0,tipI=0,moved=0,climbed=0,leapt=0,clock=0;
+function say(t){$('msg').textContent=t;$('msg').style.opacity=1;msgT=1.7}
+function place(){all.forEach((e,i)=>{const a=i*1.257;e.p.set(Math.sin(a)*27,R+.1,Math.cos(a)*27);if(!i)e.p.set(8,R+.1,30);e.v.set(0,0,0);e.yaw=i?a:0;e.free=0;e.frozen=e.immune=0;e.leap=0;e.climb=0;e.plant=[null,null];e.ai.t=0;e.ai.who=null})}
+function setIt(e,from){it=e;e.frozen=1.6;if(from)from.immune=3;e.ai.t=0;paint();
+ if(e===me){say('You got jammed! Tag someone');sfx('tag');try{navigator.vibrate?.(80)}catch{}}else if(from===me){say(`You jammed ${e.name}!`);sfx('good')}}
+function show(id){for(const s of ['title','paused','over'])$(s).hidden=s!==id;$('hud').hidden=mode==='title'||mode==='over'}
+function start(m){wake();mode=m;paused=false;time=ROUND;letGo();place();it=null;tipI=0;moved=climbed=leapt=0;snap=true;
+ if(m==='tag'){setIt(bots[Math.floor(rnd(0,4))]);it.frozen=4;say(`${it.name} has the jam. Run!`)}else{paint();say('Explore the island')}
+ for(const d of document.querySelectorAll('#top>div'))d.style.visibility=m==='tag'?'':'hidden';
+ tipText();show('')}
+function finish(){mode='over';letGo();const s=[...all].sort((a,b)=>b.free-a.free),pos=s.indexOf(me)+1;
+ $('otitle').textContent=pos===1?'You win!':`You came ${['','','2nd','3rd','4th','5th'][pos]}`;
+ $('board').innerHTML=s.map(e=>`<li class="${e===me?'me':''}"><span>${e.name}</span><span>${e.free.toFixed(1)}</span></li>`).join('');
+ if(me.free>+store.get('best',0))store.set('best',me.free.toFixed(1));sfx(pos===1?'good':'thud');show('over');$('again').focus({preventScroll:true})}
+function home(){mode='title';paused=false;it=bots[1];letGo();place();paint();const b=+store.get('best',0);if(b)$('best').textContent=`Your best: ${b} seconds jam-free`;show('title')}
+function setPause(p){if(mode!=='tag'&&mode!=='roam')return;paused=p;letGo();show(p?'paused':'')}
+const touchy=matchMedia('(pointer:coarse)').matches,TIPS=touchy?['Pull a thumb down the screen to drag yourself forward. Swap thumbs to keep going, slide sideways to turn.','Flick up to leap. Use both thumbs for a big leap.','Face a pancake tower and pull down to climb it.']:['Hold W to run and A or D to turn. Or drag down with the mouse.','Press Space to leap. Shift and Space leaps higher.','Run into a pancake tower with W to climb it.'];
+function tipText(){$('tip').hidden=tipI>2;$('tip').textContent=TIPS[tipI]||''}
+$('play').onclick=()=>start('tag');$('roam').onclick=()=>start('roam');$('again').onclick=()=>start('tag');$('home').onclick=$('quit').onclick=home;
+$('pause').onclick=()=>setPause(true);$('resume').onclick=()=>setPause(false);
+$('sens').oninput=e=>{sens=+e.target.value;store.set('sens',sens)};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)setPause(true)});addEventListener('blur',letGo);
+$('cols').innerHTML=COLORS.map((c,i)=>`<button style="background-color:${c}" aria-label="Colour ${i+1}" aria-pressed="${i===me.color}"></button>`).join('');
+[...$('cols').children].forEach((b,i,l)=>b.onclick=()=>{me.color=i;store.set('color',i);l.forEach((x,j)=>x.setAttribute('aria-pressed',i===j));paint()});
+
+/* ---------- Drawing each frame ---------- */
+const camPos=V(),camAt=V();let snap=true;
+function pose(e,dt){
+ const {g,hands:hs,mark}=e.look,f=fwd(e),r=V(-f.z,0,f.x),sp=Math.hypot(e.v.x,e.v.z)+(e.wall&&!e.ground?Math.abs(e.v.y):0);
+ g.position.copy(e.p);g.rotation.set(e.wall&&!e.ground?.25:-clamp(sp*.018,0,.22),e.yaw,Math.sin(e.stride)*.07*Math.min(1,sp/5),'YXZ');
+ const q=clamp(e.v.y*.018,-.12,.16);g.scale.set(1-q,1+q,1-q);mark.position.y=2+Math.sin(clock*6)*.15;
+ e.stride+=sp*dt*1.15;
+ hs.forEach((h,i)=>{const s=i?1:-1,t=V();let auto=e.bot||(!hands.size&&(keys.KeyW||keys.ArrowUp));
+  if(e.plant[i])t.copy(e.plant[i]);
+  else{const c=e.stride+(i?Math.PI:0),on=auto&&(e.ground||e.wall)?1:0;
+   if(e.wall&&!e.ground&&on)t.copy(e.p).add(V(-e.wall.x*.6,.3+Math.cos(c)*.6,-e.wall.z*.6)).addScaledVector(r,s*.55);
+   else t.copy(e.p).addScaledVector(r,s*(e.ground?.92:1.15)).addScaledVector(f,on?Math.cos(c)*Math.min(1,sp/4):.3).add(V(0,on?-.35+Math.max(0,Math.sin(c))*.5:e.ground?-.2:.45,0))}
+  h.position.lerp(t,snap?1:Math.min(1,24*dt));h.rotation.set(e.wall&&!e.ground?1.2:0,e.yaw,0,'YXZ')});
+}
+function camera(dt){
+ if(mode==='title'){const w=innerWidth/innerHeight,p=me.p;const a=Math.sin(clock*.4)*.3;camPos.set(p.x+Math.sin(a)*6,p.y+1.3,p.z-6);cam.position.copy(camPos);cam.lookAt(p.x,p.y+(w<1?.1:-.6),p.z);me.yaw=Math.sin(clock*.7)*.25;snap=true;return}
+ const f=fwd(me),target=me.p.clone().add(V(0,1.3,0)),want=target.clone().addScaledVector(f,-6.2).add(V(0,2,0));
+ let k=1;for(let i=3;i<=12;i++){const q=target.clone().lerp(want,i/12);if(solids.some(s=>touch(q,s).d<.35)){k=Math.max(.2,(i-1)/12);break}}
+ want.lerpVectors(target,want.clone(),k);const s=snap?1:1-Math.exp(-11*dt);camPos.lerp(want,s);camAt.lerp(target.addScaledVector(f,3),snap?1:1-Math.exp(-18*dt));
+ cam.position.copy(camPos);cam.lookAt(camAt);snap=false;
+}
+function tick(dt){
+ clock+=dt;
+ if(mode==='over'||paused)return;
+ if(mode==='title'){bots.forEach(b=>{think(b,dt);step(b,dt)});return}
+ readInput(dt);const wasAir=me.coy<=0;step(me,dt);if(wasAir&&me.ground)sfx('pat');
+ for(const b of bots){think(b,dt);step(b,dt)}
+ const sp=Math.hypot(me.v.x,me.v.z);
+ if(tipI===0&&me.hold&&(moved+=sp*dt)>22||tipI===1&&me.v.y>6&&(leapt+=1)||tipI===2&&me.wall&&!me.ground&&me.hold&&(climbed+=Math.max(0,me.v.y)*dt)>3){tipI++;tipText()}
+ if(mode==='tag'){
+  time-=dt;for(const e of all)if(e!==it)e.free+=dt;
+  if(it.frozen<=0){const o=all.find(o=>o!==it&&o.immune<=0&&o.p.distanceTo(it.p)<TAG_DIST+(it===me?.35:0));if(o)setIt(o,it)}
+  if(time<=0)finish();
+ }
+}
+function hud(dt){
+ if(msgT>0&&(msgT-=dt)<=0)$('msg').style.opacity=0;
+ if(mode!=='tag'){$('state').hidden=true;$('dir').hidden=true;return}
+ $('time').textContent=Math.max(0,Math.ceil(time));$('score').textContent=Math.floor(me.free);
+ const on=it===me;$('state').hidden=false;$('state').className=on?'it':'';
+ const o=on?bots.filter(b=>b.immune<=0).sort((a,b)=>a.p.distanceTo(me.p)-b.p.distanceTo(me.p))[0]:it,d=o?Math.round(o.p.distanceTo(me.p)):0;
+ $('state').textContent=on?(me.frozen>0?'Jammed! Shaking it off':`Tag ${o?.name}, ${d} m away`):`${it.name} is jammed, ${d} m away`;
+ $('dir').hidden=!o;if(o){const a=Math.atan2(-(o.p.x-me.p.x),-(o.p.z-me.p.z))-me.yaw;$('dir').style.transform=`rotate(${-a}rad)`}
+}
+let W=0,H=0,last=0;
+function frame(t){
+ requestAnimationFrame(frame);const dt=Math.min(.04,(t-last)/1000||.016);last=t;
+ if(W!==innerWidth||H!==innerHeight){W=innerWidth;H=innerHeight;gl.setPixelRatio(Math.min(devicePixelRatio,1.75));gl.setSize(W,H,false);cam.aspect=W/H;cam.fov=W<H?72:58;cam.updateProjectionMatrix()}
+ tick(dt);if(!paused)for(const e of all)pose(e,dt);if(mode!=='over')camera(dt);hud(dt);
+ sun.target.position.copy(me.p);sun.position.copy(me.p).add(V(16,38,-14));gl.render(scene,cam);
+}
+window.jamMitts={me,bots,tick,start,get it(){return it},get mode(){return mode},setIt};
+home();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
