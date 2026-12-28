@@ -5,7 +5,7 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem('hollow.'+k))??
 const WALK=5.3,RUN=8.3,MON_WALK=5.8,MON_RUN=8,AI_WALK=4.9,AI_MON=5.1,AI_CHASE=6.15,JUMP=8.1,HUNT=240,HEAD_START=8,FIX_TIME=5,CLAW_REACH=2.7,FILL_TO=6;
 const BOT_NAMES=['Milo','Reese','Quinn','Sasha','Jude','Wren','Ash','Nico','Remy','Blake'];
 
-const cfg={name:store.get('name',''),suit:store.get('suit',0),sens:store.get('sens',6),bright:store.get('bright',5),vol:store.get('vol',7),calm:store.get('calm',matchMedia('(prefers-reduced-motion:reduce)').matches),role:store.get('role','s'),fear:store.get('fear',1),place:store.get('place',-1),beast:store.get('beast',-1),clean:store.get('clean',false),simple:store.get('simple',false),gfx:store.get('gfx',0),uid:store.get('uid',null)};
+const cfg={name:store.get('name',''),suit:store.get('suit',0),sens:store.get('sens',6),bright:store.get('bright',5),vol:store.get('vol',7),calm:store.get('calm',matchMedia('(prefers-reduced-motion:reduce)').matches),role:store.get('role','s'),fear:store.get('fear',1),place:store.get('place',-1),beast:store.get('beast',-1),clean:store.get('clean',false),arms:store.get('arms',false),simple:store.get('simple',false),gfx:store.get('gfx',0),uid:store.get('uid',null)};
 if(!cfg.uid){cfg.uid=Math.random().toString(36).slice(2,12);store.set('uid',cfg.uid)}if(!cfg.name)cfg.name='Subject'+(10+Math.random()*89|0);
 let friends=store.get('friends',{});
 const G={on:false,host:false,online:false,code:'',phase:'wait',t:0,br:[0,0,0,0],pl:new Map(),my:0,next:1,snapT:0,why:''};
@@ -143,11 +143,11 @@ function stickHome(){const p=innerHeight>innerWidth;sx=96;sy=innerHeight-(p?130:
 function drawStick(){const s=$('stick');s.style.left=sx+'px';s.style.top=sy+'px';s.firstChild.style.transform=`translate(${inp.x*44}px,${inp.y*44}px)`}
 function setStick(x,y){let dx=(x-sx)/52,dy=(y-sy)/52;const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}if(l<.14)dx=dy=0;inp.x=dx;inp.y=dy;drawStick()}
 function turn(dx,dy){if(scare>0||VR.on)return;me.yaw-=dx*cfg.sens*.0011;me.pitch=clamp(me.pitch-dy*cfg.sens*.0009,-1.35,1.35)}
-function letGo(){stickId=lookId=null;inp.x=inp.y=0;inp.climb=inp.use=false;for(const k in keys)keys[k]=0;stickHome();document.querySelectorAll('.pad .down').forEach(b=>b.classList.remove('down'))}
+function letGo(){stickId=lookId=null;inp.x=inp.y=0;inp.climb=inp.use=false;if(typeof armUI!=='undefined')armReset();for(const k in keys)keys[k]=0;stickHome();document.querySelectorAll('.pad .down').forEach(b=>b.classList.remove('down'))}
 const pad=$('touch');let touched=0;
-pad.addEventListener('touchstart',e=>{e.preventDefault();touched=1;document.body.classList.remove('gp');gpOn=false;Snd.wake();if(document.activeElement!==document.body)document.activeElement.blur();for(const t of e.changedTouches){if(t.clientX<innerWidth*.45&&stickId===null){stickId=t.identifier;sx=clamp(t.clientX,70,innerWidth);sy=clamp(t.clientY,70,innerHeight-70);setStick(t.clientX,t.clientY)}else if(lookId===null){lookId=t.identifier;lx=t.clientX;ly=t.clientY}}},{passive:false});
-pad.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches){if(t.identifier===stickId)setStick(t.clientX,t.clientY);if(t.identifier===lookId){turn((t.clientX-lx)*2.4,(t.clientY-ly)*2.4);lx=t.clientX;ly=t.clientY}}},{passive:false});
-const up=e=>{for(const t of e.changedTouches){if(t.identifier===stickId){stickId=null;inp.x=inp.y=0;stickHome()}if(t.identifier===lookId)lookId=null}};
+pad.addEventListener('touchstart',e=>{e.preventDefault();touched=1;document.body.classList.remove('gp');gpOn=false;Snd.wake();if(document.activeElement!==document.body)document.activeElement.blur();for(const t of e.changedTouches){if(cfg.arms){armStart(t);continue}if(t.clientX<innerWidth*.45&&stickId===null){stickId=t.identifier;sx=clamp(t.clientX,70,innerWidth);sy=clamp(t.clientY,70,innerHeight-70);setStick(t.clientX,t.clientY)}else if(lookId===null){lookId=t.identifier;lx=t.clientX;ly=t.clientY}}},{passive:false});
+pad.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches){if(cfg.arms){armDrag(t);continue}if(t.identifier===stickId)setStick(t.clientX,t.clientY);if(t.identifier===lookId){turn((t.clientX-lx)*2.4,(t.clientY-ly)*2.4);lx=t.clientX;ly=t.clientY}}},{passive:false});
+const up=e=>{for(const t of e.changedTouches){if(cfg.arms){armEnd(t);continue}if(t.identifier===stickId){stickId=null;inp.x=inp.y=0;stickHome()}if(t.identifier===lookId)lookId=null}};
 pad.addEventListener('touchend',up);pad.addEventListener('touchcancel',up);
 let drag=false;pad.addEventListener('mousedown',e=>{if(touched||!G.on)return;Snd.wake();if(me.role==='m'&&(document.pointerLockElement||drag))doClaw();drag=true;try{pad.requestPointerLock?.()?.catch?.(()=>{})}catch{}});
 addEventListener('mousemove',e=>{if(!touched&&G.on&&!paused&&(document.pointerLockElement===pad||drag&&e.buttons))turn(e.movementX,e.movementY)});addEventListener('mouseup',()=>drag=false);
@@ -202,13 +202,13 @@ function meTick(dt){const m=mine();if(!m)return;for(const k in me.cd)me.cd[k]-=d
  const flat=Math.hypot(me.v.x,me.v.z),mon=me.role==='m';me.run=clamp(me.run+(l>.85&&!busy&&flat>3.6?dt/(mon?2.6:1.5):-dt*2.2),0,1);if((me.flowT-=dt)<0){me.flow=0;$('trick').style.opacity=0}
  if(me.hide!=null)x=y=0;inp.slide-=dt;me.slcd=(me.slcd||0)-dt;const sp=(mon?(MON_WALK+(MON_RUN-MON_WALK)*me.run)*KINDS[G.kind].sp:WALK+(RUN-WALK)*me.run)*(1+me.flow*.02)*speedMul()*glueMul(me)*(me.perk==='sprint'?1.09:me.perk==='haste'?1.07:1)*(me.fuse?.88:1),s=Math.sin(me.yaw),c=Math.cos(me.yaw);let wx=(x*c+y*s)*sp,wz=(-x*s+y*c)*sp;
  if(me.air>0){wx=me.v.x;wz=me.v.z}
- me.climb=!busy&&(inp.climb||inp.gclimb||keys.ShiftLeft||keys.ShiftRight);
+ me.climb=!busy&&(inp.climb||inp.gclimb||keys.ShiftLeft||keys.ShiftRight);if(cfg.arms){[wx,wz]=armMove(dt,busy||me.hide!=null,wx,wz);me.pitch+=((me.climbing?.45:me.swing?.2:-.04)-me.pitch)*Math.min(1,4*dt)}
  if(me.hide!=null)inp.slide=inp.jump=0;if(inp.slide>0&&!busy&&!mon&&me.ground&&me.slide<=0&&me.slcd<=0&&(flat>2.5||l>.5)){const dx=flat>2.5?me.v.x/flat:wx/sp,dz=flat>2.5?me.v.z/flat:wz/sp,q=clamp(flat+2.4,8,12.5);me.v.x=dx*q;me.v.z=dz*q;me.slide=me.perk==='long'?1.15:.7;me.slcd=1.15;inp.slide=0;me.trick('Slide');Snd.hiss(500,.5,.2,1,0,200)}
  if(inp.jump>0&&!busy&&!mon&&!inPipe(me.p)){if(me.ground){me.v.y=JUMP;inp.jump=0;if(me.slide>0){me.slide=0;me.v.x*=1.08;me.v.z*=1.08;me.v.y=JUMP*1.04;me.trick('Long jump')}}else if(me.wall&&!me.swing&&me.stam>.12){me.v.x+=me.wall.x*5.5;me.v.z+=me.wall.z*5.5;me.v.y=7.2;me.stam-=.12;me.wr=Math.max(me.wr,.7);me.wrOn=false;inp.jump=0;me.vault=null;me.trick('Wall kick')}else if(me.perk==='dbl'&&!me.dj&&!me.swing&&!me.zip&&me.coyote<=0){me.dj=true;me.v.y=JUMP*.95;inp.jump=0;me.trick('Double jump');FX.puff(me.p,6,[.6,.7,.8],.12,.3)}}
  me.coyote=me.ground?.12:(me.coyote||0)-dt;if(me.ground)me.dj=false;
  // breaker in reach
  let nb=-1;if(me.role==='s'&&m.st==='a')if(!JOBS[G.job].own)breakers.forEach((b,i)=>{if(G.br[i]<1&&b.p.distanceTo(me.p)<2.8)nb=i});me.nb=nb;me.using=nb>=0&&!busy&&(JOBS[G.job].touch||inp.use||inp.guse||keys.KeyE)&&!JOBS[G.job].own?nb:-1;if(me.using>=0&&!JOBS[G.job].touch)wx=wz=0;
- inp.tap=(inp.tap||0)-dt;const tap=inp.tap>0;if(!hideTick(dt,!busy&&(tap||inp.guse||!!keys.KeyE))){if(!me.vrHeld)move(me,wx,wz,dt)}m.hid=me.hide!=null;m.yaw=me.yaw;m.pitch=me.pitch;m.ground=me.ground;m.climbing=me.climbing;m.swing=me.swing||me.zipP;m.slid=me.slide>0;m.rp.copy(me.p);
+ inp.tap=(inp.tap||0)-dt;const tap=inp.tap>0;if(!hideTick(dt,!busy&&(tap||inp.guse||!!keys.KeyE))){if(!me.vrHeld)move(me,wx,wz,dt)}m.hid=me.hide!=null;m.yaw=me.yaw;m.pitch=me.pitch;m.ground=me.ground;m.climbing=me.climbing;m.swing=me.swing||me.zipP;m.plant=cfg.arms&&!me.swing&&!me.zipP?me.plant:null;m.slid=me.slide>0;m.rp.copy(me.p);
  if(G.host){m.p.copy(me.p);m.using=me.using}
  else if((me.sendT=(me.sendT||0)-dt)<=0&&Net.up?.open){me.sendT=.06;const r=x=>Math.round(x*100)/100;Net.up.send({t:'s',d:[r(me.p.x),r(me.p.y),r(me.p.z),r(me.yaw),r(me.pitch),bits(me),me.using]})}}
 

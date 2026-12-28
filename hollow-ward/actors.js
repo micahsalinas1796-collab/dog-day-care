@@ -60,6 +60,7 @@ function pose(e,dt,t,eye){const a=e.av,mon=a.role==='m',f=V(-Math.sin(e.yaw),0,-
   else if(!e.ground)to.addScaledVector(f,.5).add(V(0,.7+(a.sh>1?.8:0),0));
   else to.addScaledVector(f,a.own?(mon?1.25:.95):.45).addScaledVector(mv,Math.cos(c)*(a.own?.3:.55)*k).add(V(0,-.44+Math.max(0,-Math.sin(c))*.42*k+(a.own?(a.sh>1?1.3:.72):0),0));
   if(a.swipe>0){const q=Math.sin(a.swipe*Math.PI);to.lerp(sh.clone().addScaledVector(f,1.5).addScaledVector(r,-m.s*(.5-a.swipe)*1.2).add(V(0,.1+a.swipe*.5,0)),q)}
+  if(a.own&&e.plant&&e.plant[m.s>0?1:0])to.copy(e.plant[m.s>0?1:0]);
   if(e.emT>0)emoteHand(e,m,to,r,f,t);
   if(a.own&&VR.on&&VR.h[m.s>0?1:0]&&a.swipe<=0){const H=VR.h[m.s>0?1:0],an=VR.hold?.[m.s>0?1:0];m.tip.copy(an?an.p:H.w);to.copy(m.tip)}
   if(!a.init)m.tip.copy(to);m.tip.lerp(to,Math.min(1,20*dt));

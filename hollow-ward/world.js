@@ -189,7 +189,7 @@ function collide(e){e.ground=e.p.y<=RAD+.03;e.wall=null;if(e.p.y<RAD){e.p.y=RAD;
   if(d>RAD+.14)continue;
   if(d<1e-5){const o=[[s.y1-p.y,0,1,0],[p.x-s.x0,-1,0,0],[s.x1-p.x,1,0,0],[p.z-s.z0,0,0,-1],[s.z1-p.z,0,0,1]].sort((a,b)=>a[0]-b[0])[0];d=-o[0];[,x,y,z]=o}else{x/=d;y/=d;z/=d}
   if(d<RAD){const k=RAD-d;p.x+=x*k;p.y+=y*k;p.z+=z*k;const vn=e.v.x*x+e.v.y*y+e.v.z*z;if(s.bounce&&y>.6&&vn<1){e.v.y=s.bounce;e.ground=false;e.onBounce?.();continue}if(vn<0){e.v.x-=x*vn;e.v.y-=y*vn;e.v.z-=z*vn}}
-  if(y>.6)e.ground=true;else if(y>-.4&&(!e.wall||e.wall.full))e.wall={x,z,full:s.full,top:s.y1};else if(s.bar)e.wall={x,z,bar:true,top:s.y1}}
+  if(y>.6)e.ground=true;else if(s.edge);else if(y>-.4&&(!e.wall||e.wall.full))e.wall={x,z,full:s.full,top:s.y1};else if(s.bar)e.wall={x,z,bar:true,top:s.y1}}
  if(e.p.y<RAD){e.p.y=RAD;if(e.v.y<0)e.v.y=0}}
 const inPipe=p=>pipes.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.95&&p.y<1.9);
 function grabBar(p){let best=null,bd=2.15;for(const s of swings){const q=V(s.alongZ?s.x:clamp(p.x,s.x-1.5,s.x+1.5),s.y||SWING_Y,s.alongZ?clamp(p.z,s.z-1.5,s.z+1.5):s.z),d=q.distanceTo(p);if(d<bd){bd=d;best=q}}return best}
@@ -209,7 +209,7 @@ function move(e,wx,wz,dt){const w=Math.hypot(wx,wz),mon=e.role==='m',flat=Math.h
  if(e.run>.3&&!mon&&e.ground&&e.wall&&!e.wall.full&&!e.wall.bar&&e.wall.top<1.8&&w>1&&-(e.wall.x*wx+e.wall.z*wz)/w>.7){e.v.y=7.9;e.vault={x:-e.wall.x,z:-e.wall.z,t:.6,sp:7};e.ground=false;e.trick?.('Vault')}
  const push=e.wall&&w>.5&&-(e.wall.x*wx+e.wall.z*wz)/w>.6;
  const climb=e.wall&&(mon?push&&!e.wall.full:e.climb&&e.stam>0);
- if(climb){e.v.set(-e.wall.x*1.5+(mon?0:wx*.35),mon?3.1:3.5,-e.wall.z*1.5+(mon?0:wz*.35));e.vault={x:-e.wall.x,z:-e.wall.z,t:.25};if(!mon)e.stam=Math.max(0,e.stam-dt/3*(e.gripK||1))}
+ if(climb){e.v.set(-e.wall.x*1.5+(mon?0:wx*.35),mon?3.1:e.arm?e.armPull:3.5,-e.wall.z*1.5+(mon?0:wz*.35));e.vault={x:-e.wall.x,z:-e.wall.z,t:.25};if(!mon)e.stam=Math.max(0,e.stam-dt/3*(e.gripK||1)*(e.arm?.45:1))}
  else{const keep=!e.ground&&flat>w&&w>1&&(e.v.x*wx+e.v.z*wz)>.6*flat*w,k=e.slide>0&&!e.bot?0:Math.min(1,(e.ground?12:keep?.5:3)*dt);if(e.slide>0&&!e.bot){e.v.x*=Math.exp(-.7*dt);e.v.z*=Math.exp(-.7*dt)}
 e.v.x+=(wx-e.v.x)*k;e.v.z+=(wz-e.v.z)*k;
   if(e.vault&&(e.vault.t-=dt)>0&&!e.wall&&!e.ground){e.v.x=e.vault.x*(e.vault.sp||3.6);e.v.z=e.vault.z*(e.vault.sp||3.6);e.v.y=Math.max(e.v.y,e.vault.sp?1:3.6);e.vault=null}
