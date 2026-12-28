@@ -13,22 +13,22 @@ function setupJob(){if(jobProps)world.remove(jobProps);jobProps=new T.Group();wo
  for(const b of base)if(b.g)b.g.visible=j===0||j===3&&b===base[0];G.br=j>=4?[0]:breakers.map(()=>0)}
 function jobText(){const J=JOBS[G.job],d=G.br.filter(x=>x>=1).length;if(G.job===5)return G.mod==='hide'?'Stay hidden':'Do not get caught';if(G.job===4)return G.br[0]>=1?'Get to the exit':`Doors open in ${Math.ceil((1-G.br[0])*HOLD)}`;if(d>=G.br.length)return'Get to the exit';if(me.fuse)return'Take the fuse to the box';return J.one[0].toUpperCase()+J.one.slice(1)+`s ${d} of ${G.br.length}`}
 /* host side of the missions that are not "stand here and fix it" */
-function hostJob(dt){if(G.job===4&&G.br[0]<1){G.br[0]=Math.min(1,G.br[0]+dt/HOLD);if(G.br[0]>=1)toAll({t:'ev',k:'power',by:[],left:0})}
+function hostJob(dt){if(G.job===4&&G.br[0]<1&&(!G.free||realIn())){G.br[0]=Math.min(1,G.br[0]+dt/HOLD);if(G.br[0]>=1)toAll({t:'ev',k:'power',by:[],left:0})}
  if(G.job===3){const held=new Set();for(const e of alive('s')){if(e.fuse!=null){if(e.p.distanceTo(fuseBox)<2.6){G.br[e.fuse]=1;e.fuse=null;tell(e,{t:'ev',k:'fuse',v:0});toAll({t:'ev',k:'power',by:[e.id],left:G.br.filter(x=>x<1).length})}else held.add(e.fuse)}else{const i=G.br.findIndex((v,i)=>v===0&&breakers[i].p.distanceTo(e.p)<1.7);if(i>=0){e.fuse=i;G.br[i]=.5;held.add(i);tell(e,{t:'ev',k:'fuse',v:1})}}}G.br.forEach((v,i)=>{if(v===.5&&!held.has(i))G.br[i]=0})}
  for(const e of G.pl.values()){e.vanish=(e.vanish||0)-dt}G.glue=(G.glue||[]).filter(q=>(q.t-=dt)>0);
  // something happens every so often
- if((G.wxW-=dt)<=0){G.wxW=rnd(30,46);const n=Object.keys(EVENTS)[Math.random()*Object.keys(EVENTS).length|0];toAll({t:'ev',k:'wx',n,s:EVENTS[n][1]});if(n==='sleep')for(const m of alive('m')){m.frozen=7;tell(m,{t:'ev',k:'nap'})}if(n==='reveal')for(const m of alive('m'))if(m.bot&&m.ai){m.ai.who=alive('s').filter(o=>!o.hid)[0]||null;m.ai.seen=7}
+ if((G.wxW-=dt)<=0){G.wxW=rnd(30,46);const n=Object.keys(EVENTS)[Math.random()*Object.keys(EVENTS).length|0];toAll({t:'ev',k:'wx',n,s:EVENTS[n][1]});if(n==='sleep')for(const m of alive('m')){m.frozen=7;tell(m,{t:'ev',k:'nap'})}if(n==='reveal')for(const m of alive('m'))if(m.bot&&m.ai){m.ai.who=prey().filter(o=>!o.hid)[0]||null;m.ai.seen=7}
   if(n==='drop')for(let i=0;i<3;i++)spawnItem()}}
 /* where an AI survivor wants to go; true means stand still and work */
 function jobAI(e,a){const J=JOBS[G.job];if(G.mod==='hide'&&lockers.length){const l=lockers[e.id%lockers.length];a.P=V(l.c*CELL,RAD,l.r*CELL);a.goal=[l.c,l.r];if(e.p.distanceTo(l.p)<2){e.p.copy(l.p);e.hid=true;return true}return false}
- if(G.job>=4){if(!a.P||e.p.distanceTo(a.P)<2.5){const c=rndCell();a.P=V(c[0]*CELL,RAD,c[1]*CELL)}a.goal=cellOf(a.P);return false}
+ if(G.job>=4||G.free&&!realIn()){if(!a.P||e.p.distanceTo(a.P)<2.5){const c=rndCell();a.P=V(c[0]*CELL,RAD,c[1]*CELL)}a.goal=cellOf(a.P);return false}
  if(G.job===3){if(e.fuse!=null){a.P=fuseBox;a.goal=cellOf(fuseBox);return false}if(a.b==null||G.br[a.b]!==0){const u=G.br.map((v,i)=>v===0?i:-1).filter(i=>i>=0);a.b=u.length?u[Math.random()*u.length|0]:null}if(a.b==null){a.P=fuseBox;a.goal=cellOf(fuseBox);return false}}
  else if(a.b==null||G.br[a.b]>=1){const u=G.br.map((_,i)=>i).filter(i=>G.br[i]<1);a.b=u[Math.random()*u.length|0]}
  a.P=breakers[a.b].p;a.goal=cellOf(a.P);if(!J.own&&e.p.distanceTo(a.P)<2.2){e.using=a.b;return!J.touch}return false}
 
 /* ---------- Twists: a new rule for the whole round ---------- */
 Object.assign(MODS,{moon:'Low gravity',swarm:'Three monsters',turbo:'Everyone is faster',hide:'Hide and seek',fog:'Thick fog',tag:'Tag rush'});
-function pickTwist(m){m.job=G.night?0:Math.random()*5|0;if(G.night||G.wantYard)return m;if(cfg.simple){m.job=0;return m}if(Math.random()<.55)m.mod=['moon','swarm','turbo','hide','fog','tag','two','dead'][Math.random()*8|0];if(m.mod==='hide'||m.mod==='tag')m.job=5;return m}
+function pickTwist(m){if(!G.night&&!G.wantYard&&!cfg.simple){const n=newJob(true);return{...m,...n,free:1}}m.job=G.night?0:Math.random()*5|0;if(G.night||G.wantYard)return m;if(cfg.simple){m.job=0;return m}if(Math.random()<.55)m.mod=['moon','swarm','turbo','hide','fog','tag','two','dead'][Math.random()*8|0];if(m.mod==='hide'||m.mod==='tag')m.job=5;return m}
 const speedMul=()=>(G.mod==='turbo'?1.2:1)*(G.wx==='gas'?1.22:1),gravOf=e=>GRAV*(G.mod==='moon'?.5:1)*(G.wx==='float'?.42:1)*(e===me&&me.perk==='feather'?.74:1);
 const glueMul=e=>e.role==='m'&&(G.glue||[]).some(q=>Math.hypot(q.x-e.p.x,q.z-e.p.z)<1.9)?.38:1;
 

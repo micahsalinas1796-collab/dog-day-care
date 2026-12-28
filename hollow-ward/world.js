@@ -25,7 +25,7 @@ const WARD=[
 '#.T.#.D.T.#.C...C.T.#',
 '#B..#.....#.cPPPc.BM#',
 '#####################'];
-let MAP=WARD,CEIL=6;const ROWS=21,COLS=21,at=(c,r)=>MAP[r]?.[c]??'#',walk=(c,r)=>'.PBESM'.includes(at(c,r));
+let MAP=WARD,CEIL=6;const ROWS=30,COLS=21,at=(c,r)=>MAP[r]?.[c]??'#',walk=(c,r)=>'.PBESM'.includes(at(c,r));
 const cellOf=p=>[Math.round(p.x/CELL),Math.round(p.z/CELL)];
 const cellsOf=ch=>{const o=[];MAP.forEach((row,r)=>[...row].forEach((k,c)=>k===ch&&o.push([c,r])));return o};
 let seed=7;const sr=()=>(seed=(seed*16807)%2147483647)/2147483647; // same building for everyone
@@ -106,8 +106,8 @@ const swings=[],pipes=[],solids=[],grid=new Map(),lamps=[],breakers=[];
 function solid(x,z,w,d,y0,y1,full){const s={x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,y0,y1,full};solids.push(s);const k=Math.round(x/CELL)+','+Math.round(z/CELL);(grid.get(k)||grid.set(k,[]).get(k)).push(s);return s}
 const beamG=new T.CylinderGeometry(.55,2.3,5.4,20,1,true),beamM=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{c:{value:new T.Color(0x9fd0b0)}},vertexShader:'varying vec2 u;varying vec3 n,v;void main(){u=uv;n=normalMatrix*normal;vec4 m=modelViewMatrix*vec4(position,1.);v=m.xyz;gl_Position=projectionMatrix*m;}',fragmentShader:'uniform vec3 c;varying vec2 u;varying vec3 n,v;void main(){float f=pow(abs(dot(normalize(n),normalize(v))),2.5);gl_FragColor=vec4(c,pow(u.y,1.7)*f*.13*smoothstep(1.,4.,-v.z)*exp(v.z*.05));}'});
 const world=new T.Group();scene.add(world);const lockers=[],tvs=[],fileSpots=[],itemSpots=[];
-let exitDoor,exitSolid,exitLight,theme=THEMES[0],mapSeed=-1,mapTheme=-1;
-function buildMap(s,th){if(s===mapSeed&&th===mapTheme)return;mapSeed=s;mapTheme=th;theme=THEMES[th];MAP=theme.out?YARD:s?genMap(s):WARD;CEIL=theme.out?60:WALL_H;seed=7+s%99991;
+let exitDoor,exitSolid,exitLight,theme=THEMES[0],mapSeed=-1,mapTheme=-1,mapLob=false;
+function buildMap(s,th,lob=false){if(s===mapSeed&&th===mapTheme&&lob===mapLob)return;mapLob=lob;mapSeed=s;mapTheme=th;theme=THEMES[th];MAP=theme.out?YARD:s?genMap(s):WARD;if(lob)MAP=withLobby(MAP);CEIL=theme.out?60:WALL_H;seed=7+s%99991;
 world.traverse(o=>{o.geometry?.dispose();if(o.material?.userData?.tmp){o.material.map?.dispose();o.material.dispose()}});world.clear();
 for(const l of [solids,swings,pipes,lamps,breakers,lockers,tvs,fileSpots,itemSpots])l.length=0;grid.clear();
 Object.assign(M.wall,theme.paper?paperSet:wallSet);M.wall.color.copy(lin(theme.wc));M.floor.color.copy(lin(theme.fc));M.ceil.color.copy(lin(theme.cc));scene.fog.color.set(theme.fog);scene.fog.density=theme.d;scene.background.set(theme.fog);for(const p of pool)p.color.set(theme.lamp);beamM.uniforms.c.value.set(theme.lamp);
@@ -129,12 +129,12 @@ MAP.forEach((row,r)=>[...row].forEach((k,c)=>{const x=c*CELL,z=r*CELL;
  if(k==='T'){solid(x,z,2.2,2.2,0,WALL_H,true);b.add(M.dark,G3.cyl,x,.4,z,1.25,.8,1.25).add(M.dark,G3.cyl,x,5.2,z,1.25,1.6,1.25).add(M.glass,G3.cyl,x,2.6,z,1.05,3.7,1.05);
   // something that used to be a patient
   const q=sr()*6;b.add(M.flesh,G3.ball,x,3.2,z,.3,.42,.32).add(M.flesh,G3.ball,x,2.4,z,.34,.6,.26);for(let i=0;i<7;i++)b.add(M.flesh,G3.cyl,x+Math.cos(q+i)*.4,1.8+sr()*.8,z+Math.sin(q+i)*.4,.04,1.3,.04,sr()-.5,0,sr()-.5)}
- if((c*3+r*5)%4===0&&k!=='T'){const o=new T.Mesh(new T.BoxGeometry(1.7,.1,.4),M.lampOn);o.position.set(x,k==='P'?5.9:5.92,z);world.add(o);b.add(M.dark,G3.box,x,5.99,z,1.95,.1,.62);const cone=new T.Mesh(beamG,beamM);cone.position.set(0,-2.75,0);o.add(cone);lamps.push({o,cone,p:V(x,5.5,z),k:sr()*100,bad:sr()<.45,on:true})}
- if(sr()<.4&&k!=='T'){const d=sr()<.5;b.add(M.dark,G3.cyl,x+(d?0:1.2),5.6,z+(d?1.2:0),.11,CELL,.11,d?0:Math.PI/2,0,d?Math.PI/2:0)}
+ if((c*3+r*5)%4===0&&k!=='T'&&k!=='t'){const o=new T.Mesh(new T.BoxGeometry(1.7,.1,.4),M.lampOn);o.position.set(x,k==='P'?5.9:5.92,z);world.add(o);b.add(M.dark,G3.box,x,5.99,z,1.95,.1,.62);const cone=new T.Mesh(beamG,beamM);cone.position.set(0,-2.75,0);o.add(cone);lamps.push({o,cone,p:V(x,5.5,z),k:sr()*100,bad:sr()<.45,on:true})}
+ if(sr()<.4&&k!=='T'&&k!=='t'){const d=sr()<.5;b.add(M.dark,G3.cyl,x+(d?0:1.2),5.6,z+(d?1.2:0),.11,CELL,.11,d?0:Math.PI/2,0,d?Math.PI/2:0)}
  if(k==='.'&&sr()<.05){const h=.9+sr()*.8,o=x+(sr()-.5)*2,q=z+(sr()-.5)*2;b.add(M.dark,G3.cyl,o,WALL_H-h/2,q,.025,h,.025).add(M.sheet,G3.ball,o,WALL_H-h-.75,q,.3,.85,.28).add(M.dark,G3.cyl,o,WALL_H-h-.35,q,.24,.07,.22).add(M.dark,G3.cyl,o,WALL_H-h-1,q,.27,.07,.25)}
  if(sr()<.22)for(let i=0;i<3;i++){const h=.5+sr()*1.4;b.add(M.dark,G3.cyl,x+sr()*2-1,WALL_H-h/2,z+sr()*2-1,.025,h,.025,sr()*.2,0,sr()*.2)}
 }));
-b.build(world);
+if(lob)buildLobby(b);b.build(world);
 // breakers sit on the nearest wall
 for(const [c,r] of cellsOf('B')){const [i,j]=[[-1,0],[1,0],[0,-1],[0,1]].find(([i,j])=>at(c+i,r+j)==='#'),x=(c+i*.47)*CELL,z=(r+j*.47)*CELL,g=new T.Group();
  new Batch().add(M.metal,G3.box,0,0,0,1,1.5,.25).add(M.dark,G3.box,0,.05,.14,.75,1.1,.06).build(g);

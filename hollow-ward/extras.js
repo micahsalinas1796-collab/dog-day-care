@@ -26,7 +26,7 @@ function nightly(day=today()){const R=rng(day*7919);R();return{seed:1+(R()*9e8|0
 function pickMap(){return pickTwist(pickPlace())}
 function pickPlace(){if(G.wantYard)return{s:0,th:4,kd:cfg.beast>=0?cfg.beast:0,mod:'none'};if(G.night){const n=nightly(G.night);return{s:n.seed,th:n.theme,kd:n.kind,mod:n.mod}}
  const th=!G.online&&cfg.place>=0?cfg.place:Math.random()*4|0;return{s:th===0&&Math.random()<.4?0:1+(Math.random()*9e8|0),th,kd:!G.online&&cfg.beast>=0?cfg.beast:Math.random()*3|0,mod:'none'}}
-function useMap(m){buildMap(num(m.s,0,1e9)|0,num(m.th,0,4)|0);G.kind=num(m.kd,0,2)|0;G.mod=m.mod in MODS?m.mod:'none';G.job=num(m.job,0,5)|0;G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod,job:G.job};G.yard=!!theme.out;G.open=false;if(!G.yard)setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null;if(!G.yard)setupJob()}
+function useMap(m){G.kind=num(m.kd,0,2)|0;G.free=!!m.free;buildMap(num(m.s,0,1e9)|0,num(m.th,0,4)|0,G.free);G.mod=m.mod in MODS?m.mod:'none';G.job=num(m.job,0,5)|0;G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod,job:G.job,free:G.free?1:0};G.yard=!!theme.out;G.open=false;if(!G.yard)setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null;if(!G.yard)setupJob()}
 
 /* ---------- Items: a flash that stuns it, and a shot of adrenaline ---------- */
 const itemMesh=new Map(),ITEM={f:'FLASH',a:'SHOT'};
@@ -40,7 +40,7 @@ function hostExtra(dt){if(G.phase!=='hunt')return;
  G.darkT-=dt;if(G.darkT<=0){const long=G.mod==='long';G.darkT=long?rnd(18,30):rnd(55,95);toAll({t:'ev',k:'dark',s:long?14:9})}
  // it can hear people running
  for(const e of G.pl.values()){e.lp??=e.p.clone();const v=Math.hypot(e.p.x-e.lp.x,e.p.z-e.lp.z)/dt;e.spd=(e.spd||0)+(Math.min(v,14)-(e.spd||0))*.1;e.lp.copy(e.p)}
- for(const m of alive('m'))if(m.bot&&m.ai&&!m.ai.who){m.ai.ear=(m.ai.ear||0)-dt;if(m.ai.ear<=0){m.ai.ear=1;const l=alive('s').find(e=>!e.hid&&e.perk!=='quiet'&&!(e.vanish>0)&&e.spd>6.6&&e.p.distanceTo(m.p)<17);if(l){m.ai.goal=cellOf(l.p);m.ai.t=0}}}
+ for(const m of alive('m'))if(m.bot&&m.ai&&!m.ai.who){m.ai.ear=(m.ai.ear||0)-dt;if(m.ai.ear<=0){m.ai.ear=1;const l=prey().find(e=>!e.hid&&e.perk!=='quiet'&&!(e.vanish>0)&&e.spd>6.6&&e.p.distanceTo(m.p)<17);if(l){m.ai.goal=cellOf(l.p);m.ai.t=0}}}
  for(const e of alive('s'))if(e.bot&&e.item&&e.ai?.scared>1.2){const m=alive('m').find(m=>m.p.distanceTo(e.p)<4.5);if(m){e.yaw=Math.atan2(e.p.x-m.p.x,e.p.z-m.p.z);useItem(e)}}}
 function useItem(e){if(!e.item||e.st!=='a'||e.role!=='s'||G.phase!=='hunt')return;const k=e.item;e.item=null;tell(e,{t:'ev',k:'have',w:''});
  if(k==='a'){if(e.bot&&e.ai)e.ai.scared=4;tell(e,{t:'ev',k:'adr'});return}if(k!=='f'){useNew(e,k);return}
@@ -52,7 +52,7 @@ function nearLocker(){return me.role==='s'?lockers.findIndex(l=>l.p.distanceTo(m
 function toggleHide(){if(me.hide!=null){const l=lockers[me.hide];me.p.set(l.c*CELL,RAD,l.r*CELL);me.hide=null;me.hideCd=1.2;Snd.hiss(300,.3,.25,3);return}
  const i=nearLocker();if(i<0||me.hideCd>0||[...G.pl.values()].some(e=>e.id!==G.my&&e.hid&&e.p.distanceTo(lockers[i].p)<.6))return;me.hide=i;me.hideT=G.mod==='hide'?999:me.perk==='lungs'?45:22;stat('hide');me.yaw=lockers[i].yaw+Math.PI-Math.PI;me.yaw=Math.atan2(-(lockers[i].c*CELL-lockers[i].p.x),-(lockers[i].r*CELL-lockers[i].p.z));me.pitch=0;me.v.set(0,0,0);me.slide=0;me.swing=null;Snd.hiss(260,.35,.3,3);Snd.clank()}
 function hideTick(dt,use){me.hideCd=(me.hideCd||0)-dt;const press=use&&!me.useWas;me.useWas=use;if(me.role!=='s'||mine()?.st!=='a'){me.hide=null;return false}
- if(press&&me.nb<0){inp.tap=0;toggleHide()}if(me.hide==null)return false;if((me.hideT-=dt)<=0){say('It heard you breathing');toggleHide();return false}
+ if(press&&me.nb<0){inp.tap=0;const o=lobbyNear();if(o){o.do();return false}toggleHide()}if(me.hide==null)return false;if((me.hideT-=dt)<=0){say('It heard you breathing');toggleHide();return false}
  me.p.copy(lockers[me.hide].p);me.v.set(0,0,0);me.breath=(me.breath||0)-dt;if(me.breath<=0){me.breath=1.7;Snd.hiss(900,.6,.05,1.5,0,500);Snd.hiss(500,.7,.04,1.5,.75,900)}return true}
 
 /* ---------- Case files ---------- */
@@ -87,7 +87,7 @@ const ghost={...body(),rp:V(),yaw:0,pitch:0,av:null,kind:-1};let ghostT=16,ghost
 const partsOf=a=>[a.root,...a.arms.flatMap(m=>[m.up,m.fo,m.el,m.hand])],showAv=(a,v)=>{for(const o of partsOf(a))o.visible=v};
 function hideGhost(){ghostMode='';if(ghost.av)showAv(ghost.av,false)}
 function ahead(min,max){const fx=-Math.sin(me.yaw),fz=-Math.cos(me.yaw);for(let d=max;d>=min;d-=1){const q=V(me.p.x+fx*d,RAD,me.p.z+fz*d),[c,r]=cellOf(q);if(walk(c,r)&&sees(q,me.p))return q.set(c*CELL,RAD,r*CELL)}return null}
-function director(dt,near){if(me.role!=='s'||G.phase!=='hunt'||mine()?.st!=='a'||scare>0){if(ghostMode)hideGhost();return}
+function director(dt,near){if(inLobby(me.p)||me.role!=='s'||G.phase!=='hunt'||mine()?.st!=='a'||scare>0){if(ghostMode)hideGhost();return}
  const f=cfg.fear;
  if(!ghostMode){ghostT-=dt;if(ghostT>0||near<15)return;ghostT=[rnd(38,60),rnd(20,40),rnd(11,24)][f];const o=['steps','whisper','knock','bang'];if(f>0)o.push('stand','stand','charge');if(f>1)o.push('charge','flash');const m=o[Math.random()*o.length|0];
   if(m==='steps'){for(let i=0;i<11;i++)Snd.at(i*.14,()=>Snd.step(.06+i*.035,true));return}
@@ -110,7 +110,7 @@ function drawExtras(dt,near){const c=eye;for(let i=0;i<dustN;i++)for(let k=0;k<3
  if((tvT-=dt)<=0){tvT=calm?.5:.11;drawTv(clock)}
  for(const o of itemMesh.values()){o.rotation.y=clock*1.5;o.position.y=.55+Math.sin(clock*2+o.position.x)*.08}
  for(let i=fileObjs.length-1;i>=0;i--){const f=fileObjs[i];f.g.rotation.y=clock*.8;f.g.position.y=.6+Math.sin(clock*1.6)*.06;if(me.role==='s'&&mine()?.st==='a'&&f.g.position.distanceTo(me.p)<1.4){world.remove(f.g);fileObjs.splice(i,1);if(!prog.files.includes(f.i)){prog.files.push(f.i);xp(25,'case file');openFile(f.i);Snd.hiss(2400,.25,.2,1)}}}
- dark-=dt;const a=G.phase==='hunt'&&G.br.every(x=>x>=1)?1:0;if(a!==alarm){alarm=a}if(alarm&&(drawExtras.s=(drawExtras.s||0)-dt)<=0){drawExtras.s=1.9;Snd.siren()}
+ dark-=dt;const a=G.phase==='hunt'&&G.br.every(x=>x>=1)&&!inLobby(me.p)?1:0;if(a!==alarm){alarm=a}if(alarm&&(drawExtras.s=(drawExtras.s||0)-dt)<=0){drawExtras.s=1.9;Snd.siren()}
  director(dt,near)}
 
 /* ---------- Results ---------- */
@@ -121,7 +121,7 @@ function nightDone(){if(!G.night||prog.lastNight===G.night)return;const d=new Da
 
 /* Runs for every event, on every device, before the normal handling */
 function extraEvent(m,who){
- if(m.k==='map')useMap(m);funEvent(m,who);
+ if(m.k==='map')useMap(m);lobbyEvent(m);funEvent(m,who);
  if(m.k==='round'){gained=0;$('res').hidden=true;$('file').hidden=true;me.item=null;ghostT=rnd(12,22);dark=0;me.hide=null;drawExtras.s=0}
  if(m.k==='item')showItem(num(m.n,0,1e6),itemK(m.w),num(m.i,0,30)|0);if(m.k==='took'){const o=itemMesh.get(m.n);if(o){world.remove(o);itemMesh.delete(m.n)}}
  if(m.k==='have'){me.item=m.w in ITEM?m.w:null;if(me.item){say(ITEMT[me.item],1.6);Snd.tone('sine',500,900,.15,.12)}}
