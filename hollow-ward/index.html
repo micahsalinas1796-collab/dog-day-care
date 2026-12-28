@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hollow Ward</title>
+<meta name="claude:search" content="Hollow Ward is a first-person horror tag game for phones and computers. Survivors with only two arms climb and jump through a dark abandoned lab, restore four breakers and reach the exit while a monster hunts them. Joystick controls, computer players, online play and private servers.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#020303"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik+Wet+Paint&family=Special+Elite&display=swap">
+<style>
+:root{color-scheme:dark;--blood:#a80f12;--bone:#e9dfc4;--ink:#070908;--sick:#9fb08d;--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left);--r:env(safe-area-inset-right)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--bone);font:17px/1.35 'Special Elite','Courier New',monospace;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+[hidden]{display:none!important}
+#c,#fx,#touch{position:fixed;inset:0;width:100%;height:100%;display:block}
+#touch{touch-action:none}
+#fx{pointer-events:none;background:radial-gradient(ellipse at center,transparent 38%,rgba(0,0,0,.82) 100%)}
+#fx i{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 30%,#7a0000 115%);opacity:0}
+#fx b{position:absolute;inset:0;background:#000;opacity:0}
+h1,h2{font-family:'Rubik Wet Paint',Impact,sans-serif;font-weight:400;margin:0;line-height:.86;color:var(--blood)}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sick);outline-offset:2px}
+.page{position:fixed;inset:0;overflow-y:auto;touch-action:pan-y;padding:calc(26px + var(--t)) calc(22px + var(--r)) calc(22px + var(--b)) calc(22px + var(--l));display:flex;flex-direction:column}
+#menu{justify-content:space-between;gap:18px}
+#menu h1{font-size:clamp(66px,21vmin,150px);text-shadow:0 0 34px #600}
+#menu nav{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+#menu nav button{font-size:27px;min-height:50px;text-align:left;text-shadow:0 2px 8px #000}
+#menu nav button:hover,#menu nav button:active{color:#ff4a36}
+#menu nav .sm{font-size:19px;color:var(--sick);min-height:44px}
+.sheet{background:rgba(4,6,5,.9);justify-content:center;align-items:center}
+.card{width:min(440px,100%);margin:auto}
+.card h2{font-size:46px;margin-bottom:16px}
+.card p{margin:0 0 14px}
+.btn{min-height:50px;padding:6px 18px;background:var(--blood);color:#fff;width:100%;margin-top:10px;font-size:20px}
+.btn.alt{background:#26302a;color:var(--bone)}
+.btn:disabled{opacity:.45}
+input[type=text]{width:100%;height:50px;background:#151b17;border:0;border-bottom:3px solid var(--sick);padding:6px 12px;font-size:20px;border-radius:0;user-select:text;-webkit-user-select:text}
+input[type=range]{flex:1;height:44px;accent-color:var(--blood)}
+label.row{display:flex;gap:14px;align-items:center;min-height:46px}label.row span{width:8.5em}
+input[type=checkbox]{width:26px;height:26px;accent-color:var(--blood)}
+.seg{display:flex;gap:6px;margin:6px 0 14px}.seg button{flex:1;min-height:46px;background:#1c2520}.seg button[aria-pressed=true]{background:var(--bone);color:#111}
+#suits{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}#suits button{width:44px;height:44px;border:4px solid transparent;background-clip:padding-box}#suits button[aria-pressed=true]{border-color:#fff}
+#err{color:#ff7a66;min-height:1.4em;margin:10px 0 0}
+/* in game */
+#hud{position:fixed;inset:0;pointer-events:none}
+#info{position:absolute;top:calc(10px + var(--t));left:calc(14px + var(--l));text-shadow:0 1px 4px #000,0 0 8px #000}
+#clock{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+#goal{font-size:15px;max-width:15em}
+#tools{position:absolute;top:calc(8px + var(--t));right:calc(10px + var(--r));display:flex;gap:8px;pointer-events:auto}
+#tools button{min-width:52px;height:44px;padding:0 9px;background:rgba(10,14,12,.72);font-size:15px}
+#mic.on{background:var(--blood)}
+#feed{position:absolute;top:calc(98px + var(--t));left:calc(14px + var(--l));width:min(270px,58vw);font-size:14px;text-shadow:0 1px 3px #000}
+#feed p{margin:0 0 3px;overflow-wrap:anywhere}#feed b{color:var(--sick)}
+#say{position:absolute;left:8%;right:8%;top:32%;text-align:center;font:400 clamp(30px,9vmin,60px)/.95 'Rubik Wet Paint',Impact,sans-serif;color:#d3161a;text-shadow:0 2px 12px #000;opacity:0;transition:opacity .35s}
+#aim{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2px;border-radius:50%;background:rgba(233,223,196,.55)}
+#stick{position:absolute;width:124px;height:124px;border-radius:50%;border:3px solid rgba(233,223,196,.4);background:rgba(10,14,12,.35);transform:translate(-50%,-50%)}
+#stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(233,223,196,.62)}
+.pad{position:absolute;right:calc(16px + var(--r));bottom:calc(26px + var(--b));width:210px;height:190px}
+.pad button{position:absolute;pointer-events:auto;touch-action:none;width:86px;height:86px;border-radius:50%;background:rgba(14,20,17,.7);border:3px solid rgba(233,223,196,.5);font-size:16px;overflow:hidden}
+.pad button.down{background:var(--bone);color:#111}
+.pad button.big{width:102px;height:102px;right:0;bottom:0;font-size:19px}
+.pad button:nth-child(2){right:116px;bottom:6px}.pad button:nth-child(3){right:14px;bottom:114px}
+.pad.mon button{border-color:#d3161a;background:rgba(60,4,6,.7)}.pad.mon button.down{background:#d3161a;color:#fff}
+.pad button.cool{opacity:.38}
+#use.hot{background:#1f7a3c;border-color:#7dffa6}
+#bar{position:absolute;left:50%;bottom:calc(18px + var(--b));transform:translateX(-50%);width:120px;height:6px;background:rgba(0,0,0,.6)}#bar i{display:block;height:100%;background:var(--bone)}
+#work{position:absolute;left:50%;top:58%;transform:translateX(-50%);width:190px;text-align:center;font-size:15px;text-shadow:0 1px 3px #000}#work div{height:9px;background:rgba(0,0,0,.65);margin-top:5px}#work i{display:block;height:100%;background:#5dff8d}
+#chatbar{position:fixed;left:0;right:0;top:calc(56px + var(--t));padding:0 calc(12px + var(--r)) 0 calc(12px + var(--l));display:flex;gap:8px;z-index:3}#chatbar button{padding:0 16px;background:var(--blood)}
+.pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center;min-height:48px;border-bottom:1px solid #2a332d}.pl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pl button{min-height:42px;padding:0 10px;background:#26302a;font-size:14px}.pl small{display:block;color:var(--sick)}
+@media(orientation:landscape) and (max-height:520px){#menu{flex-direction:row;align-items:flex-end}#menu h1{align-self:flex-start;font-size:84px}#menu nav button{min-height:44px;font-size:23px}.card h2{font-size:34px;margin-bottom:8px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Game view"></canvas><div id="fx"><i id="red"></i><b id="black"></b></div>
+<div id="touch"></div>
+<div id="hud" hidden>
+ <div id="info"><div id="clock"></div><div id="goal"></div></div>
+ <div id="feed" aria-live="polite"></div><div id="aim"></div><div id="say" role="status"></div>
+ <div id="stick"><i></i></div>
+ <div class="pad" id="padS"><button class="big" id="jump">JUMP</button><button id="climb">CLIMB</button><button id="use">USE</button></div>
+ <div class="pad mon" id="padM" hidden><button class="big" id="claw">CLAW</button><button id="pounce">POUNCE</button><button id="sense">SENSE</button></div>
+ <div id="bar"><i></i></div><div id="work" hidden><span>Restoring power</span><div><i></i></div></div>
+ <div id="tools"><button id="mic" hidden>Mic off</button><button id="chat">Chat</button><button id="who">Players</button><button id="menuB" aria-label="Menu">II</button></div>
+</div>
+<form id="chatbar" hidden><input type="text" id="chatin" maxlength="120" autocomplete="off" aria-label="Message" placeholder="Say something"><button>Send</button></form>
+
+<section class="page" id="menu"><h1>Hollow<br>Ward</h1><nav>
+ <button data-go="solo">Play alone</button><button id="online">Play online</button><button data-go="priv">Private server</button>
+ <button class="sm" data-go="you">Your survivor</button><button class="sm" data-go="how">How to survive</button><button class="sm" data-go="set">Settings</button></nav></section>
+<section class="page sheet" id="solo" hidden><div class="card"><h2>Play alone</h2><p>AI players fill the ward. Choose what you are.</p><div class="seg" id="role"><button data-v="s">Survivor</button><button data-v="m">Monster</button><button data-v="r">Random</button></div><button class="btn" id="goSolo">Go in</button><button class="btn alt" data-go="menu">Back</button></div></section>
+<section class="page sheet" id="priv" hidden><div class="card"><h2>Private server</h2><p>Only people with your code can get in.</p><button class="btn" id="make">Make a server</button><p style="margin:24px 0 6px">Have a code?</p><input type="text" id="code" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="Server code" placeholder="ABC123"><button class="btn" id="joinB">Join</button><button class="btn alt" data-go="menu">Back</button></div></section>
+<section class="page sheet" id="you" hidden><div class="card"><h2>Your survivor</h2><label for="name">Name other players see. Don't use your real one.</label><input type="text" id="name" maxlength="14" autocomplete="off"><div id="suits" role="group" aria-label="Suit color"></div><button class="btn" data-go="menu">Done</button></div></section>
+<section class="page sheet" id="how" hidden><div class="card"><h2>How to survive</h2>
+ <p>You have two arms and no legs. Left thumb moves. Drag the right side to look.</p><p><b>Survivor.</b> Find the 4 breakers and hold USE at each one. When all 4 are on, the exit opens. JUMP onto crates. Hold CLIMB against a wall to pull yourself up until your grip runs out.</p><p><b>Monster.</b> CLAW to catch someone up close. POUNCE to leap. SENSE shows you where they hide. Anyone you catch turns into a monster too.</p><p>On a computer: WASD, mouse, Space, Shift to climb, E to use. As the monster: click to claw, Space to pounce, Q to sense.</p><button class="btn" data-go="menu">Back</button></div></section>
+<section class="page sheet" id="set" hidden><div class="card"><h2>Settings</h2>
+ <label class="row"><span>Look speed</span><input type="range" id="sens" min="2" max="14"></label><label class="row"><span>Brightness</span><input type="range" id="bright" min="1" max="10"></label><label class="row"><span>Volume</span><input type="range" id="vol" min="0" max="10"></label>
+ <label class="row"><span>Less flicker</span><input type="checkbox" id="calm"></label><button class="btn" data-go="back">Done</button></div></section>
+<section class="page sheet" id="pause" hidden><div class="card"><h2>Paused</h2><p id="codeline"></p><button class="btn" id="resume">Keep going</button><button class="btn alt" id="copy">Copy invite</button><button class="btn alt" data-go="set">Settings</button><button class="btn alt" id="leave">Leave</button></div></section>
+<section class="page sheet" id="people" hidden><div class="card"><h2>Players</h2><div id="plist"></div><button class="btn" id="peopleX">Close</button></div></section>
+<section class="page sheet" id="wait" hidden><div class="card"><h2 id="waitT">Connecting</h2><p id="err"></p><button class="btn alt" id="cancel">Back</button></div></section>
+<script src="lib/three.min.js"></script><script src="world.js"></script><script src="actors.js"></script><script src="sound.js"></script><script src="net.js"></script><script src="game.js"></script>
+</body>
+</html>
