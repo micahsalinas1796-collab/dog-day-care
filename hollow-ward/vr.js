@@ -16,7 +16,7 @@ const VR={on:false,yaw:0,h:[],msg:'',ok:false,rel:[],snap:0,vel:V(),
   for(const src of fr.session.inputSources){const i=src.handedness==='right'?1:src.handedness==='left'?0:-1;if(i<0||!src.gripSpace)continue;const gp=fr.getPose(src.gripSpace,ref);if(!gp)continue;const P=gp.transform.position,p={x:o.x+(P.x-o.x)*1.5,y:o.y+(P.y-o.y)*1.5,z:o.z+(P.z-o.z)*1.5},r=gp.transform.orientation,[x,z]=rot(p.x,p.z),w=V(base.x+x,base.y+p.y,base.z+z);
    const H=this.h[i]??={w:V(),q:new T.Quaternion(),prev:[]};H.w.copy(w);H.q.setFromEuler(new T.Euler(0,this.yaw,0)).multiply(new T.Quaternion(r.x,r.y,r.z,r.w));H.src=src;const g=src.gamepad,b=k=>!!(g?.buttons[k]?.pressed),was=H.prev,hit=k=>b(k)&&!was[k];
    const grip=b(1);let a=this.hold[i];const touching=!this.walk&&this.hit(w,.05);
-   if(busy)a=null;else if(!a){let bar=null;if(grip&&me.role==='s')for(const s of swings){const d=Math.hypot(w.y-SWING_Y,s.alongZ?w.x-s.x:w.z-s.z);if(d<.4&&Math.abs(s.alongZ?w.z-s.z:w.x-s.x)<1.8)bar=s}
+   if(busy)a=null;else if(!a){let bar=null;if(grip&&me.role==='s')for(const s of swings){const d=Math.hypot(w.y-(s.y||SWING_Y),s.alongZ?w.x-s.x:w.z-s.z);if(d<.4&&Math.abs(s.alongZ?w.z-s.z:w.x-s.x)<1.8)bar=s}
      if(touching||bar||grip&&this.hit(w,.22)&&(me.role==='m'||me.stam>.05)){a={p:w.clone(),grip,bar};pulse(src,.35,25);if(bar)me.trick('Swing');else Snd.step(.12,me.role==='m')}}
    else if(a.grip?!grip||me.stam<=0&&!a.bar:!touching)a=null;
    this.hold[i]=a;if(a){const d=a.p.clone().sub(w);if(d.length()>1.2)this.hold[i]=null;else{mv.add(d);n++;if(a.grip&&!a.bar&&!me.ground&&me.role==='s')me.stam=Math.max(0,me.stam-dt/8)}}

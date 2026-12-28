@@ -23,9 +23,9 @@ const FILES=[
 const MODS={none:'',dead:'Dying torches',two:'Two monsters',long:'Endless blackouts',fast:'It is faster tonight'};
 const today=()=>{const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()};
 function nightly(day=today()){const R=rng(day*7919);R();return{seed:1+(R()*9e8|0),theme:R()*4|0,kind:R()*3|0,mod:['dead','two','long','fast'][R()*4|0],day}}
-function pickMap(){if(G.night){const n=nightly(G.night);return{s:n.seed,th:n.theme,kd:n.kind,mod:n.mod}}
+function pickMap(){if(G.wantYard)return{s:0,th:4,kd:cfg.beast>=0?cfg.beast:0,mod:'none'};if(G.night){const n=nightly(G.night);return{s:n.seed,th:n.theme,kd:n.kind,mod:n.mod}}
  const th=!G.online&&cfg.place>=0?cfg.place:Math.random()*4|0;return{s:th===0&&Math.random()<.4?0:1+(Math.random()*9e8|0),th,kd:!G.online&&cfg.beast>=0?cfg.beast:Math.random()*3|0,mod:'none'}}
-function useMap(m){buildMap(num(m.s,0,1e9)|0,num(m.th,0,3)|0);G.kind=num(m.kd,0,2)|0;G.mod=m.mod in MODS?m.mod:'none';G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod};G.open=false;setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null}
+function useMap(m){buildMap(num(m.s,0,1e9)|0,num(m.th,0,4)|0);G.kind=num(m.kd,0,2)|0;G.mod=m.mod in MODS?m.mod:'none';G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod};G.yard=!!theme.out;G.open=false;if(!G.yard)setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null}
 
 /* ---------- Items: a flash that stuns it, and a shot of adrenaline ---------- */
 const itemMesh=new Map(),ITEM={f:'FLASH',a:'SHOT'};
@@ -44,7 +44,7 @@ function hostExtra(dt){if(G.phase!=='hunt')return;
 function useItem(e){if(!e.item||e.st!=='a'||e.role!=='s'||G.phase!=='hunt')return;const k=e.item;e.item=null;tell(e,{t:'ev',k:'have',w:''});
  if(k==='a'){if(e.bot&&e.ai)e.ai.scared=4;tell(e,{t:'ev',k:'adr'});return}
  toAll({t:'ev',k:'flash',id:e.id});const fx=-Math.sin(e.yaw),fz=-Math.cos(e.yaw);for(const m of alive('m')){const dx=m.p.x-e.p.x,dz=m.p.z-e.p.z,d=Math.hypot(dx,dz);if(d<10&&(dx*fx+dz*fz)/(d||1)>.45&&sees(m.p,e.p)){m.frozen=3.2;if(m.ai)m.ai.rush=0;tell(m,{t:'ev',k:'stun'})}}}
-function itemPress(){if(me.item&&mine()?.st==='a'&&me.hide==null){if(G.host)useItem(mine());else Net.up?.send({t:'item'})}}
+function itemPress(){if(G.yard){course.back();return}if(me.item&&mine()?.st==='a'&&me.hide==null){if(G.host)useItem(mine());else Net.up?.send({t:'item'})}}
 
 /* ---------- Hiding in lockers ---------- */
 function nearLocker(){return me.role==='s'?lockers.findIndex(l=>l.p.distanceTo(me.p)<1.9):-1}

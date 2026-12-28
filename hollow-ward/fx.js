@@ -12,8 +12,8 @@ const FX={N:900,n:0,near:null,init(){const N=this.N,f=k=>new Float32Array(N*k);O
  splash(p,n=9){for(let i=0;i<n;i++)this.emit(p.x,.17,p.z,rnd(-1.1,1.1),rnd(1,2.7),rnd(-1.1,1.1),{life:.6,size:rnd(.02,.05),g:9.8,col:[.5,.75,.85],a:.55})},
  tick(dt,eye){const P=this.p,v=this.v,t=clock;let live=0;
   // things around you that make particles
-  this.drip=(this.drip||0)-dt;if(this.drip<=0){this.drip=rnd(.25,1);const a=rnd(0,6.28),d=rnd(1.5,7),x=eye.x+Math.cos(a)*d,z=eye.z+Math.sin(a)*d;if(at(Math.round(x/4),Math.round(z/4))!=='#')this.emit(x,5.85,z,0,0,0,{life:2,size:.045,g:9.8,col:[.5,.65,.6],a:.7,drop:1})}
-  this.st=(this.st||0)-dt;if(this.st<=0){this.st=.055;for(const q of pipes){const d=Math.hypot(q.x-eye.x,q.z-eye.z);if(d>13||(q.x*7+q.z*3)%5<2)continue;if(Math.sin(t*.9+q.x)<-.3)continue;this.emit(q.x+rnd(-.1,.1),1.4,q.z+rnd(-.1,.1),rnd(-.25,.25),rnd(1.3,2.3),rnd(-.25,.25),{life:rnd(1,2),size:rnd(.2,.4),grow:.9,drag:.9,g:-.2,swirl:1.1,col:[.42,.46,.44],a:.1})}
+  this.drip=(this.drip||0)-dt;if(this.drip<=0&&!theme.out){this.drip=rnd(.25,1);const a=rnd(0,6.28),d=rnd(1.5,7),x=eye.x+Math.cos(a)*d,z=eye.z+Math.sin(a)*d;if(at(Math.round(x/4),Math.round(z/4))!=='#')this.emit(x,5.85,z,0,0,0,{life:2,size:.045,g:9.8,col:[.5,.65,.6],a:.7,drop:1})}
+  this.st=(this.st||0)-dt;if(this.st<=0){this.st=.055;if(!theme.out)for(const q of pipes){const d=Math.hypot(q.x-eye.x,q.z-eye.z);if(d>13||(q.x*7+q.z*3)%5<2)continue;if(Math.sin(t*.9+q.x)<-.3)continue;this.emit(q.x+rnd(-.1,.1),1.4,q.z+rnd(-.1,.1),rnd(-.25,.25),rnd(1.3,2.3),rnd(-.25,.25),{life:rnd(1,2),size:rnd(.2,.4),grow:.9,drag:.9,g:-.2,swirl:1.1,col:[.42,.46,.44],a:.1})}
    if(alarm)for(let i=0;i<2;i++)this.emit(eye.x+rnd(-7,7),rnd(3,5.8),eye.z+rnd(-7,7),rnd(-.4,.4),-.35,rnd(-.4,.4),{life:3,size:rnd(.02,.045),drag:.4,swirl:1.6,col:[2.2,.55,.15],a:.8,hot:1});
    for(const e of G.pl.values()){if(!e.av||e.rp.distanceTo(eye)>16)continue;if(e.role==='m'&&e.id!==G.my&&Math.random()<.5)this.emit(e.rp.x+rnd(-.5,.5),rnd(.3,2.1),e.rp.z+rnd(-.5,.5),0,.12,0,{life:2.2,size:.035,drag:.5,swirl:1.8,col:[.5,.6,.3],a:.45});
     if(e.using>=0&&Math.random()<.22){const b=breakers[e.using];if(b)this.sparks(V(b.p.x,1.5,b.p.z),4,.7)}
@@ -41,4 +41,4 @@ function gfx(){const g=cfg.gfx;quality=g===2?1:g===1?2:1.5;Post.set(g!==2);torch
 gfx();
 /* Sculpt the rest a piece at a time while you are on the menu */
 {const jobs=[['suit',SHAPES.suit],['glove',SHAPES.glove],...[0,1,2,3,4,5].map(i=>['head'+i,SHAPES['head'+i]]),['sleeveUp0.64',()=>SHAPES.sleeveUp(.64)],['sleeveFo0.64',()=>SHAPES.sleeveFo(.64)],['apron',SHAPES.apron],['crawler',SHAPES.crawler],['leg',SHAPES.leg],['clawtrue',()=>SHAPES.claw(true)],...[1.12,.8].flatMap(L=>[['armUp'+L,()=>SHAPES.armUp(L)],['armFo'+L,()=>SHAPES.armFo(L)]])];const go=()=>{const j=jobs.shift();if(j){Sculpt.get(...j);setTimeout(go,50)}};setTimeout(go,600)}
-gl.setAnimationLoop(frame);
+buildMap(0,0);gl.setAnimationLoop(frame);
