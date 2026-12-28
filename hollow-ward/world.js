@@ -140,7 +140,8 @@ for(const [c,r] of cellsOf('B')){const [i,j]=[[-1,0],[1,0],[0,-1],[0,1]].find(([
  new Batch().add(M.metal,G3.box,0,0,0,1,1.5,.25).add(M.dark,G3.box,0,.05,.14,.75,1.1,.06).build(g);
  const bulb=new T.Mesh(G3.ball,new T.MeshBasicMaterial({color:0xff1808,fog:false}));bulb.position.set(0,.95,.1);bulb.scale.setScalar(.11);g.add(bulb);
  const lever=new T.Mesh(G3.box,std({color:lin('#c22a18')}));lever.scale.set(.12,.6,.12);lever.position.set(0,.2,.25);g.add(lever);
- g.position.set(x,1.4,z);g.rotation.y=Math.atan2(-i,-j);world.add(g);breakers.push({p:V(x,1,z),bulb,lever})}
+ g.position.set(x,1.4,z);g.rotation.y=Math.atan2(-i,-j);world.add(g);breakers.push({p:V(x,1,z),bulb,lever,g})}
+breakers.base=[...breakers];
 // exit
 {const [c,r]=cellsOf('E')[0],x=c*CELL-1.8,z=r*CELL;exitSolid=solid(x,z,.5,CELL,0,WALL_H,true);solid(c*CELL+2.2,z,.4,CELL,0,WALL_H,true);
  exitDoor=new T.Group();new Batch().add(M.metal,G3.box,0,1.6,0,.4,3.2,4).add(M.wall,G3.box,0,4.6,0,.5,2.8,4).add(M.dark,G3.box,-.25,1.5,0,.1,.25,3).build(exitDoor);exitDoor.position.set(x,0,z);world.add(exitDoor);
@@ -202,19 +203,19 @@ function move(e,wx,wz,dt){const w=Math.hypot(wx,wz),mon=e.role==='m',flat=Math.h
  if(e.climb&&!mon&&!e.ground&&e.swcd<=0)for(const z of zips){const d=z.b.clone().sub(z.a),L=d.length();d.divideScalar(L);const h=e.p.clone();h.y+=1.1;const t=clamp(h.clone().sub(z.a).dot(d),0,L-2),q=z.a.clone().addScaledVector(d,t);if(q.distanceTo(h)<1.35){e.zip=z;e.zipT=t;e.zipV=4;e.swing=null;e.trick?.('Zip line');return}}
  // swinging from a ceiling bar
  if(e.swing){if(!e.climb){e.swing=null;e.swcd=.3;e.v.multiplyScalar(1.12);e.v.y+=2.6;e.trick?.('Launch')}
-  else{e.v.y-=GRAV*dt;e.v.x+=wx*dt*1.5;e.v.z+=wz*dt*1.5;e.climbing=false;advance(e,dt);const d=e.p.clone().sub(e.swing),l=d.length()||.01;if(l>1.35){d.divideScalar(l);e.p.copy(e.swing).addScaledVector(d,Math.max(1.35,l-7*dt));const o=e.v.dot(d);if(o>0)e.v.addScaledVector(d,-o)}e.stam=Math.min(1,e.stam+dt/4);return}}
+  else{e.v.y-=gravOf(e)*dt;e.v.x+=wx*dt*1.5;e.v.z+=wz*dt*1.5;e.climbing=false;advance(e,dt);const d=e.p.clone().sub(e.swing),l=d.length()||.01;if(l>1.35){d.divideScalar(l);e.p.copy(e.swing).addScaledVector(d,Math.max(1.35,l-7*dt));const o=e.v.dot(d);if(o>0)e.v.addScaledVector(d,-o)}e.stam=Math.min(1,e.stam+dt/4);return}}
  if(e.climb&&!mon&&!e.ground&&!e.wall&&e.swcd<=0){const b=grabBar(e.p);if(b){e.swing=b;e.slide=0;e.trick?.('Swing');return}}
  // running into something low carries you over it
  if(e.run>.3&&!mon&&e.ground&&e.wall&&!e.wall.full&&!e.wall.bar&&e.wall.top<1.8&&w>1&&-(e.wall.x*wx+e.wall.z*wz)/w>.7){e.v.y=7.9;e.vault={x:-e.wall.x,z:-e.wall.z,t:.6,sp:7};e.ground=false;e.trick?.('Vault')}
  const push=e.wall&&w>.5&&-(e.wall.x*wx+e.wall.z*wz)/w>.6;
  const climb=e.wall&&(mon?push&&!e.wall.full:e.climb&&e.stam>0);
- if(climb){e.v.set(-e.wall.x*1.5+(mon?0:wx*.35),mon?3.1:3.5,-e.wall.z*1.5+(mon?0:wz*.35));e.vault={x:-e.wall.x,z:-e.wall.z,t:.25};if(!mon)e.stam=Math.max(0,e.stam-dt/3)}
+ if(climb){e.v.set(-e.wall.x*1.5+(mon?0:wx*.35),mon?3.1:3.5,-e.wall.z*1.5+(mon?0:wz*.35));e.vault={x:-e.wall.x,z:-e.wall.z,t:.25};if(!mon)e.stam=Math.max(0,e.stam-dt/3*(e.gripK||1))}
  else{const keep=!e.ground&&flat>w&&w>1&&(e.v.x*wx+e.v.z*wz)>.6*flat*w,k=e.slide>0&&!e.bot?0:Math.min(1,(e.ground?12:keep?.5:3)*dt);if(e.slide>0&&!e.bot){e.v.x*=Math.exp(-.7*dt);e.v.z*=Math.exp(-.7*dt)}
 e.v.x+=(wx-e.v.x)*k;e.v.z+=(wz-e.v.z)*k;
   if(e.vault&&(e.vault.t-=dt)>0&&!e.wall&&!e.ground){e.v.x=e.vault.x*(e.vault.sp||3.6);e.v.z=e.vault.z*(e.vault.sp||3.6);e.v.y=Math.max(e.v.y,e.vault.sp?1:3.6);e.vault=null}
   const along=e.wall&&flat>4.5&&w>1&&(e.v.x*wx+e.v.z*wz)>.5*flat*w;
   if(!mon&&!e.bot&&!e.ground&&e.wall?.full&&along&&e.v.y<3.5&&e.wr>0){if(!e.wrOn)e.trick?.('Wall run');e.wrOn=true;e.wr-=dt;e.v.y+=(.5-e.v.y)*Math.min(1,9*dt);e.v.x-=e.wall.x*.6;e.v.z-=e.wall.z*.6;e.wallrun=Math.sign(e.wall.x*-e.v.z+e.wall.z*e.v.x)||1}
-  else{e.v.y-=GRAV*dt;if(e.wrOn&&!e.wall)e.wrOn=false}
+  else{e.v.y-=gravOf(e)*dt;if(e.wrOn&&!e.wall)e.wrOn=false}
   if(e.ground){e.wr=1.15;e.wrOn=false}if(e.ground)e.stam=Math.min(1,e.stam+dt/2.5)}
  e.climbing=!!climb;advance(e,dt)}
 function sees(a,b){const n=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.8);for(let i=1;i<n;i++)if(at(Math.round((a.x+(b.x-a.x)*i/n)/CELL),Math.round((a.z+(b.z-a.z)*i/n)/CELL))==='#')return false;return true}

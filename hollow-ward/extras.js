@@ -23,33 +23,34 @@ const FILES=[
 const MODS={none:'',dead:'Dying torches',two:'Two monsters',long:'Endless blackouts',fast:'It is faster tonight'};
 const today=()=>{const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()};
 function nightly(day=today()){const R=rng(day*7919);R();return{seed:1+(R()*9e8|0),theme:R()*4|0,kind:R()*3|0,mod:['dead','two','long','fast'][R()*4|0],day}}
-function pickMap(){if(G.wantYard)return{s:0,th:4,kd:cfg.beast>=0?cfg.beast:0,mod:'none'};if(G.night){const n=nightly(G.night);return{s:n.seed,th:n.theme,kd:n.kind,mod:n.mod}}
+function pickMap(){return pickTwist(pickPlace())}
+function pickPlace(){if(G.wantYard)return{s:0,th:4,kd:cfg.beast>=0?cfg.beast:0,mod:'none'};if(G.night){const n=nightly(G.night);return{s:n.seed,th:n.theme,kd:n.kind,mod:n.mod}}
  const th=!G.online&&cfg.place>=0?cfg.place:Math.random()*4|0;return{s:th===0&&Math.random()<.4?0:1+(Math.random()*9e8|0),th,kd:!G.online&&cfg.beast>=0?cfg.beast:Math.random()*3|0,mod:'none'}}
-function useMap(m){buildMap(num(m.s,0,1e9)|0,num(m.th,0,4)|0);G.kind=num(m.kd,0,2)|0;G.mod=m.mod in MODS?m.mod:'none';G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod};G.yard=!!theme.out;G.open=false;if(!G.yard)setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null}
+function useMap(m){buildMap(num(m.s,0,1e9)|0,num(m.th,0,4)|0);G.kind=num(m.kd,0,2)|0;G.mod=m.mod in MODS?m.mod:'none';G.job=num(m.job,0,5)|0;G.map={s:mapSeed,th:mapTheme,kd:G.kind,mod:G.mod,job:G.job};G.yard=!!theme.out;G.open=false;if(!G.yard)setExit(false);G.items=new Map();clearItems();placeFiles();me.hide=null;if(!G.yard)setupJob()}
 
 /* ---------- Items: a flash that stuns it, and a shot of adrenaline ---------- */
 const itemMesh=new Map(),ITEM={f:'FLASH',a:'SHOT'};
 function clearItems(){for(const o of itemMesh.values())world.remove(o);itemMesh.clear()}
 function showItem(id,k,i){if(itemMesh.has(id)||!itemSpots[i])return;const g=new T.Group(),b=new Batch();
- if(k==='f')b.add(M.metal,G3.cyl,0,-.12,0,.09,.2,.09).add(glow('#e8f6ff'),G3.ball,0,.1,0,.15,.17,.15);else b.add(M.dark,G3.cyl,0,-.16,0,.07,.08,.07).add(glow('#ff5a2a'),G3.cyl,0,.03,0,.055,.3,.055).add(M.metal,G3.cyl,0,.28,0,.012,.24,.012);
+ if(k!=='f'&&k!=='a')b.add(M.dark,G3.cyl,0,-.17,0,.13,.05,.13).add(glow(ITEMC[k]),G3.box,0,.02,0,.17,.26,.17).add(M.metal,G3.cyl,0,.19,0,.05,.08,.05);else if(k==='f')b.add(M.metal,G3.cyl,0,-.12,0,.09,.2,.09).add(glow('#e8f6ff'),G3.ball,0,.1,0,.15,.17,.15);else b.add(M.dark,G3.cyl,0,-.16,0,.07,.08,.07).add(glow('#ff5a2a'),G3.cyl,0,.03,0,.055,.3,.055).add(M.metal,G3.cyl,0,.28,0,.012,.24,.012);
  b.build(g,false);g.position.copy(itemSpots[i]);world.add(g);itemMesh.set(id,g)}
 function hostExtra(dt){if(G.phase!=='hunt')return;
- G.itemT=(G.itemT??0)-dt;if(G.itemT<=0){G.itemT=9;if(G.items.size<6&&itemSpots.length){const used=[...G.items.values()].map(o=>o.i),f=itemSpots.map((_,i)=>i).filter(i=>!used.includes(i));if(f.length){const id=G.itemId=(G.itemId||0)+1,i=f[Math.random()*f.length|0],k=Math.random()<.6?'f':'a';G.items.set(id,{k,i});toAll({t:'ev',k:'item',n:id,w:k,i})}}}
+ G.itemT=(G.itemT??0)-dt;if(G.itemT<=0){G.itemT=8;if(G.items.size<8)spawnItem()}hostJob(dt);
  for(const e of alive('s'))if(!e.item)for(const [id,o] of G.items)if(itemSpots[o.i].distanceTo(e.p)<1.3){e.item=o.k;G.items.delete(id);toAll({t:'ev',k:'took',n:id});tell(e,{t:'ev',k:'have',w:o.k});break}
  G.darkT-=dt;if(G.darkT<=0){const long=G.mod==='long';G.darkT=long?rnd(18,30):rnd(55,95);toAll({t:'ev',k:'dark',s:long?14:9})}
  // it can hear people running
  for(const e of G.pl.values()){e.lp??=e.p.clone();const v=Math.hypot(e.p.x-e.lp.x,e.p.z-e.lp.z)/dt;e.spd=(e.spd||0)+(Math.min(v,14)-(e.spd||0))*.1;e.lp.copy(e.p)}
- for(const m of alive('m'))if(m.bot&&m.ai&&!m.ai.who){m.ai.ear=(m.ai.ear||0)-dt;if(m.ai.ear<=0){m.ai.ear=1;const l=alive('s').find(e=>!e.hid&&e.spd>6.6&&e.p.distanceTo(m.p)<17);if(l){m.ai.goal=cellOf(l.p);m.ai.t=0}}}
+ for(const m of alive('m'))if(m.bot&&m.ai&&!m.ai.who){m.ai.ear=(m.ai.ear||0)-dt;if(m.ai.ear<=0){m.ai.ear=1;const l=alive('s').find(e=>!e.hid&&e.perk!=='quiet'&&!(e.vanish>0)&&e.spd>6.6&&e.p.distanceTo(m.p)<17);if(l){m.ai.goal=cellOf(l.p);m.ai.t=0}}}
  for(const e of alive('s'))if(e.bot&&e.item&&e.ai?.scared>1.2){const m=alive('m').find(m=>m.p.distanceTo(e.p)<4.5);if(m){e.yaw=Math.atan2(e.p.x-m.p.x,e.p.z-m.p.z);useItem(e)}}}
 function useItem(e){if(!e.item||e.st!=='a'||e.role!=='s'||G.phase!=='hunt')return;const k=e.item;e.item=null;tell(e,{t:'ev',k:'have',w:''});
- if(k==='a'){if(e.bot&&e.ai)e.ai.scared=4;tell(e,{t:'ev',k:'adr'});return}
- toAll({t:'ev',k:'flash',id:e.id});const fx=-Math.sin(e.yaw),fz=-Math.cos(e.yaw);for(const m of alive('m')){const dx=m.p.x-e.p.x,dz=m.p.z-e.p.z,d=Math.hypot(dx,dz);if(d<10&&(dx*fx+dz*fz)/(d||1)>.45&&sees(m.p,e.p)){m.frozen=3.2;if(m.ai)m.ai.rush=0;tell(m,{t:'ev',k:'stun'})}}}
-function itemPress(){if(G.yard){course.back();return}if(me.item&&mine()?.st==='a'&&me.hide==null){if(G.host)useItem(mine());else Net.up?.send({t:'item'})}}
+ if(k==='a'){if(e.bot&&e.ai)e.ai.scared=4;tell(e,{t:'ev',k:'adr'});return}if(k!=='f'){useNew(e,k);return}
+ toAll({t:'ev',k:'flash',id:e.id});const fx=-Math.sin(e.yaw),fz=-Math.cos(e.yaw);for(const m of alive('m')){const dx=m.p.x-e.p.x,dz=m.p.z-e.p.z,d=Math.hypot(dx,dz);if(d<10&&(dx*fx+dz*fz)/(d||1)>.45&&sees(m.p,e.p)){m.frozen=m.perk==='skin'?1.2:3.2;if(m.ai)m.ai.rush=0;tell(m,{t:'ev',k:'stun',s:m.frozen})}}}
+function itemPress(){if(G.yard){course.back();return}if(me.item&&mine()?.st==='a'&&me.hide==null){stat('item');if(G.host)useItem(mine());else Net.up?.send({t:'item'})}}
 
 /* ---------- Hiding in lockers ---------- */
 function nearLocker(){return me.role==='s'?lockers.findIndex(l=>l.p.distanceTo(me.p)<1.9):-1}
 function toggleHide(){if(me.hide!=null){const l=lockers[me.hide];me.p.set(l.c*CELL,RAD,l.r*CELL);me.hide=null;me.hideCd=1.2;Snd.hiss(300,.3,.25,3);return}
- const i=nearLocker();if(i<0||me.hideCd>0||[...G.pl.values()].some(e=>e.id!==G.my&&e.hid&&e.p.distanceTo(lockers[i].p)<.6))return;me.hide=i;me.hideT=22;me.yaw=lockers[i].yaw+Math.PI-Math.PI;me.yaw=Math.atan2(-(lockers[i].c*CELL-lockers[i].p.x),-(lockers[i].r*CELL-lockers[i].p.z));me.pitch=0;me.v.set(0,0,0);me.slide=0;me.swing=null;Snd.hiss(260,.35,.3,3);Snd.clank()}
+ const i=nearLocker();if(i<0||me.hideCd>0||[...G.pl.values()].some(e=>e.id!==G.my&&e.hid&&e.p.distanceTo(lockers[i].p)<.6))return;me.hide=i;me.hideT=G.mod==='hide'?999:me.perk==='lungs'?45:22;stat('hide');me.yaw=lockers[i].yaw+Math.PI-Math.PI;me.yaw=Math.atan2(-(lockers[i].c*CELL-lockers[i].p.x),-(lockers[i].r*CELL-lockers[i].p.z));me.pitch=0;me.v.set(0,0,0);me.slide=0;me.swing=null;Snd.hiss(260,.35,.3,3);Snd.clank()}
 function hideTick(dt,use){me.hideCd=(me.hideCd||0)-dt;const press=use&&!me.useWas;me.useWas=use;if(me.role!=='s'||mine()?.st!=='a'){me.hide=null;return false}
  if(press&&me.nb<0){inp.tap=0;toggleHide()}if(me.hide==null)return false;if((me.hideT-=dt)<=0){say('It heard you breathing');toggleHide();return false}
  me.p.copy(lockers[me.hide].p);me.v.set(0,0,0);me.breath=(me.breath||0)-dt;if(me.breath<=0){me.breath=1.7;Snd.hiss(900,.6,.05,1.5,0,500);Snd.hiss(500,.7,.04,1.5,.75,900)}return true}
@@ -120,13 +121,13 @@ function nightDone(){if(!G.night||prog.lastNight===G.night)return;const d=new Da
 
 /* Runs for every event, on every device, before the normal handling */
 function extraEvent(m,who){
- if(m.k==='map')useMap(m);
+ if(m.k==='map')useMap(m);funEvent(m,who);
  if(m.k==='round'){gained=0;$('res').hidden=true;$('file').hidden=true;me.item=null;ghostT=rnd(12,22);dark=0;me.hide=null;drawExtras.s=0}
- if(m.k==='item')showItem(num(m.n,0,1e6),m.w==='a'?'a':'f',num(m.i,0,30)|0);if(m.k==='took'){const o=itemMesh.get(m.n);if(o){world.remove(o);itemMesh.delete(m.n)}}
- if(m.k==='have'){me.item=m.w==='f'||m.w==='a'?m.w:null;if(me.item){say(me.item==='f'?'Flash bulb. Point it at the monster':'Adrenaline',1.6);Snd.tone('sine',500,900,.15,.12)}}
+ if(m.k==='item')showItem(num(m.n,0,1e6),itemK(m.w),num(m.i,0,30)|0);if(m.k==='took'){const o=itemMesh.get(m.n);if(o){world.remove(o);itemMesh.delete(m.n)}}
+ if(m.k==='have'){me.item=m.w in ITEM?m.w:null;if(me.item){say(ITEMT[me.item],1.6);Snd.tone('sine',500,900,.15,.12)}}
  if(m.k==='adr'){me.run=1;me.stam=1;me.flow=Math.max(me.flow,6);me.flowT=6;me.frozen=0;Snd.heart(.5);say('Go go go',1)}
  if(m.k==='flash'&&who){const d=who.rp.distanceTo(me.p);if(d<16){white=Math.max(0,1-d/18)*(calm?.35:.85);Snd.hiss(3000,.3,.35,1,0,900)}}
- if(m.k==='stun'){me.frozen=3.2;white=1.6;say('Blinded',2.5);rumble(400,.6)}
+ if(m.k==='stun'){me.frozen=num(m.s,1,4);white=1.6;say('Blinded',2.5);rumble(400,.6)}
  if(m.k==='dark'){dark=num(m.s,1,20);Snd.down();if(me.role==='s')say('The power is dying',2)}
  if(m.k==='got'){if(m.by===G.my){xp(40,'caught someone');prog.catches++;save()}if(m.id===G.my){me.hide=null;hideGhost()}}
  if(m.k==='power'&&Array.isArray(m.by)){for(const id of m.by){const e=G.pl.get(id),b=e&&breakers.find(b=>b.p.distanceTo(e.rp)<3.5);if(b)FX.sparks(V(b.p.x,1.6,b.p.z),45,1.5)}}

@@ -52,6 +52,7 @@ function pose(e,dt,t,eye){const a=e.av,mon=a.role==='m',f=V(-Math.sin(e.yaw),0,-
  const bob=Math.abs(Math.sin(a.ph))*.09*Math.min(1,sp/3);a.root.position.set(p.x,p.y+bob-(e.slid?.3:0),p.z);a.root.rotation.set(e.slid?.9:mon?-.16-sp*.02:-sp*.03,e.yaw,Math.sin(a.ph)*.08*Math.min(1,sp/3),'YXZ');
  a.head.rotation.set(clamp(e.pitch,-.7,.7)+(mon?.12:0),Math.sin(t*.7)*.12,mon?Math.sin(t*1.3)*.16+(Math.sin(t*9)>.96?.35:0):0);if(a.head.jaw)a.head.jaw.rotation.x=-.2-a.swipe*.8-Math.max(0,Math.sin(t*1.7))*.25;
  a.legs.forEach(g=>{const c=a.ph*1.6+g.i*2.1+(g.s>0?Math.PI:0),k=Math.min(1,sp/2);g.rotation.set(0,Math.sin(c)*.4*k,g.s*Math.max(0,Math.cos(c))*.3*k)});a.tails.forEach((g,i)=>g.rotation.set(sp*.12+Math.sin(t*2+i)*.15,0,Math.sin(t*1.6+i*2)*.2));
+ if(e.emT>0)emoteBody(e,a.root,t);
  const mv=flat>.4?V(v.x/flat,0,v.z/flat):f;
  for(const m of a.arms){const sh=a.own?eye.clone().addScaledVector(r,m.s*.36).addScaledVector(f,-.05).add(V(0,-.38,0)):p.clone().addScaledVector(r,m.s*(mon?.36:.3)).add(V(0,a.sh+bob,0)),c=a.ph+(m.s>0?Math.PI:0),k=Math.min(1,sp/2.5),to=p.clone().addScaledVector(r,m.s*(a.own?(mon?.4:.3):mon?.62:.5));
   if(e.swing)to.copy(e.swing).addScaledVector(r,m.s*.24);
@@ -59,6 +60,7 @@ function pose(e,dt,t,eye){const a=e.av,mon=a.role==='m',f=V(-Math.sin(e.yaw),0,-
   else if(!e.ground)to.addScaledVector(f,.5).add(V(0,.7+(a.sh>1?.8:0),0));
   else to.addScaledVector(f,a.own?(mon?1.25:.95):.45).addScaledVector(mv,Math.cos(c)*(a.own?.3:.55)*k).add(V(0,-.44+Math.max(0,-Math.sin(c))*.42*k+(a.own?(a.sh>1?1.3:.72):0),0));
   if(a.swipe>0){const q=Math.sin(a.swipe*Math.PI);to.lerp(sh.clone().addScaledVector(f,1.5).addScaledVector(r,-m.s*(.5-a.swipe)*1.2).add(V(0,.1+a.swipe*.5,0)),q)}
+  if(e.emT>0)emoteHand(e,m,to,r,f,t);
   if(a.own&&VR.on&&VR.h[m.s>0?1:0]&&a.swipe<=0){const H=VR.h[m.s>0?1:0],an=VR.hold?.[m.s>0?1:0];m.tip.copy(an?an.p:H.w);to.copy(m.tip)}
   if(!a.init)m.tip.copy(to);m.tip.lerp(to,Math.min(1,20*dt));
   const d=t2.subVectors(m.tip,sh),max=a.L*1.97;if(d.length()>max)m.tip.copy(sh).addScaledVector(d.normalize(),max);
