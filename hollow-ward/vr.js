@@ -2,8 +2,8 @@
 const VR={on:false,yaw:0,h:[],msg:'',ok:false,rel:[],snap:0,vel:V(),
  async init(){try{this.ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')}catch{}for(const b of document.querySelectorAll('.vrb'))b.hidden=!this.ok},
  async start(){if(!this.ok)return;let s;try{s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']})}catch{feed('','VR did not start');return}
-  Snd.wake();gl.xr.enabled=true;gl.xr.setReferenceSpaceType('local');await gl.xr.setSession(s);s.addEventListener('end',()=>this.end());if(!G.on)hostGame(false);paused=false;show('');this.on=true;torch.castShadow=false;this.yaw=me.yaw;this.last=null;this.hold=[null,null];board.visible=veil.visible=true},
- end(){this.on=false;gl.xr.enabled=false;board.visible=veil.visible=msgP.visible=false;rig.position.set(0,0,0);rig.rotation.set(0,0,0);W=0;torch.castShadow=quality>.8;me.vrHeld=false;inp.gx=inp.gy=0;inp.gclimb=inp.guse=false;if(G.on)pause(true)},
+  Snd.wake();gl.xr.enabled=true;gl.xr.setReferenceSpaceType('local');await gl.xr.setSession(s);s.addEventListener('end',()=>this.end());if(!G.on)hostGame(false);paused=false;show('');this.on=true;Post.set(false);torch.castShadow=false;this.yaw=me.yaw;this.last=null;this.hold=[null,null];board.visible=veil.visible=true},
+ end(){this.on=false;gl.xr.enabled=false;board.visible=veil.visible=msgP.visible=false;rig.position.set(0,0,0);rig.rotation.set(0,0,0);W=0;gfx();me.vrHeld=false;inp.gx=inp.gy=0;inp.gclimb=inp.guse=false;if(G.on)pause(true)},
  /* solid thing at this point? */
  hit(p,r){if(p.y<r)return true;for(const s of near(p))if(!(s.bar&&me.slide>0)&&p.x>s.x0-r&&p.x<s.x1+r&&p.y>s.y0-r&&p.y<s.y1+r&&p.z>s.z0-r&&p.z<s.z1+r)return true;return false},
  /* before the rules run: read the headset and hands */
@@ -40,4 +40,4 @@ const redM=new T.MeshBasicMaterial({color:0x7a0000,transparent:true,opacity:0,de
 const msgC=document.createElement('canvas');msgC.width=1024;msgC.height=160;const msgTx=new T.CanvasTexture(msgC),msgP=new T.Mesh(plane,new T.MeshBasicMaterial({map:msgTx,transparent:true,depthTest:false,depthWrite:false,fog:false}));msgP.scale.set(1.5,.235,1);msgP.position.set(0,.18,-1.7);msgP.renderOrder=21;msgP.visible=false;cam.add(msgP);
 function vrSay(t){const g=msgC.getContext('2d');g.clearRect(0,0,1024,160);g.font='bold 62px "Rubik Wet Paint",Impact,sans-serif';g.textAlign='center';g.lineWidth=10;g.strokeStyle='#000';g.fillStyle='#e0221f';g.strokeText(t,512,100,1000);g.fillText(t,512,100,1000);msgTx.needsUpdate=true}
 for(const b of document.querySelectorAll('.vrb'))b.onclick=()=>VR.start();
-VR.init();gl.setAnimationLoop(frame);
+VR.init();

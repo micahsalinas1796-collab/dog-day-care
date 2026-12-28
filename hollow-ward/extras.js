@@ -56,13 +56,13 @@ function hideTick(dt,use){me.hideCd=(me.hideCd||0)-dt;const press=use&&!me.useWa
 
 /* ---------- Case files ---------- */
 let fileObjs=[];
-function placeFiles(){fileObjs=[];const left=FILES.map((_,i)=>i).filter(i=>!prog.files.includes(i));fileSpots.forEach((p,n)=>{if(left[n]===undefined)return;const g=new T.Group();new Batch().add(new T.MeshPhongMaterial({color:lin('#b98a4a'),emissive:lin('#3a2508')}),G3.box,0,0,0,.42,.03,.56).add(M.sheet,G3.box,.03,.025,.02,.36,.02,.5).build(g,false);g.position.copy(p);world.add(g);fileObjs.push({g,i:left[n]})})}
+function placeFiles(){fileObjs=[];const left=FILES.map((_,i)=>i).filter(i=>!prog.files.includes(i));fileSpots.forEach((p,n)=>{if(left[n]===undefined)return;const g=new T.Group();new Batch().add(std({color:lin('#b98a4a'),emissive:lin('#3a2508')}),G3.box,0,0,0,.42,.03,.56).add(M.sheet,G3.box,.03,.025,.02,.36,.02,.5).build(g,false);g.position.copy(p);world.add(g);fileObjs.push({g,i:left[n]})})}
 function openFile(i){$('fileT').textContent=FILES[i][0];$('fileB').textContent=FILES[i][1];$('file').hidden=false;clearTimeout(openFile.t);openFile.t=setTimeout(()=>$('file').hidden=true,9000)}
 function listFiles(){$('fcount').textContent=prog.files.length+' of '+FILES.length+' found. They are hidden in the halls.';const l=$('flist');l.textContent='';for(const i of [...prog.files].sort((a,b)=>a-b)){const h=document.createElement('h3'),p=document.createElement('p');h.textContent=FILES[i][0];p.textContent=FILES[i][1];l.append(h,p)}}
 
 /* ---------- Jumpscares. Each one goes silent first, then hits. ---------- */
 const heads=[0,1,2].map(k=>{const h=headOf(k);h.visible=false;cam.add(h);return h}),scareLight=new T.PointLight(0xff6a4a,0,5);scareLight.position.set(.5,-.6,.1);cam.add(scareLight);
-const claws=[-1,1].map(s=>{const g=new T.Group(),b=new Batch();for(let i=0;i<4;i++)b.add(HIDE,G3.cyl,(i-1.5)*.09,.16,0,.02,.36,.022,.1,0,-(i-1.5)*.12).add(BONE,G3.cone,(i-1.5)*.12,.4,-.02,.02,.2,.02,-.25,0,-(i-1.5)*.12);b.add(HIDE,G3.ball,0,-.06,.02,.2,.15,.07);b.build(g,false);g.visible=false;cam.add(g);g.s=s;return g});
+const claws=[-1,1].map(s=>{const g=new T.Group(),b=new Batch();const m=Sculpt.mesh('clawfalse',HIDE,()=>SHAPES.claw(false));m.rotation.x=Math.PI/2-.25;m.scale.set(-s*1.35,1.35,1.35);g.add(m);b.build(g,false);g.visible=false;cam.add(g);g.s=s;return g});
 const LEN=2.4;let scareKind=0,scareHit=false;
 function startScare(kind=G.kind||0,type){scare=LEN;scareHit=false;scareKind=type??(VR.on?[0,3][Math.random()*2|0]:Math.random()*4|0);startScare.k=kind;Snd.duck(0,.05);Snd.hush();$('hud').style.opacity=0;rumble(300,.2)}
 function endScare(){for(const h of heads)h.visible=false;for(const c of claws)c.visible=false;scareLight.intensity=0;$('hud').style.opacity='';Snd.duck(1,1.5)}
@@ -129,6 +129,8 @@ function extraEvent(m,who){
  if(m.k==='stun'){me.frozen=3.2;white=1.6;say('Blinded',2.5);rumble(400,.6)}
  if(m.k==='dark'){dark=num(m.s,1,20);Snd.down();if(me.role==='s')say('The power is dying',2)}
  if(m.k==='got'){if(m.by===G.my){xp(40,'caught someone');prog.catches++;save()}if(m.id===G.my){me.hide=null;hideGhost()}}
+ if(m.k==='power'&&Array.isArray(m.by)){for(const id of m.by){const e=G.pl.get(id),b=e&&breakers.find(b=>b.p.distanceTo(e.rp)<3.5);if(b)FX.sparks(V(b.p.x,1.6,b.p.z),45,1.5)}}
+ if(m.k==='got'&&who)FX.puff(who.rp,14,[.5,.08,.06],.2,.5);
  if(m.k==='power'&&Array.isArray(m.by)&&m.by.includes(G.my))xp(30,'breaker');
  if(m.k==='out'&&m.id===G.my){xp(100,'escaped');prog.escapes++;save();nightDone()}
  if(m.k==='end')setTimeout(()=>G.on&&G.phase==='end'&&results(m),1600)}

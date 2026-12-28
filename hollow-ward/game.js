@@ -5,7 +5,7 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem('hollow.'+k))??
 const WALK=5.3,RUN=8.3,MON_WALK=5.8,MON_RUN=8,AI_WALK=4.9,AI_MON=5.1,AI_CHASE=6.15,JUMP=8.1,HUNT=240,HEAD_START=8,FIX_TIME=5,CLAW_REACH=2.7,FILL_TO=6;
 const BOT_NAMES=['Milo','Reese','Quinn','Sasha','Jude','Wren','Ash','Nico','Remy','Blake'];
 
-const cfg={name:store.get('name',''),suit:store.get('suit',0),sens:store.get('sens',6),bright:store.get('bright',5),vol:store.get('vol',7),calm:store.get('calm',matchMedia('(prefers-reduced-motion:reduce)').matches),role:store.get('role','s'),fear:store.get('fear',1),place:store.get('place',-1),beast:store.get('beast',-1),clean:store.get('clean',false),uid:store.get('uid',null)};
+const cfg={name:store.get('name',''),suit:store.get('suit',0),sens:store.get('sens',6),bright:store.get('bright',5),vol:store.get('vol',7),calm:store.get('calm',matchMedia('(prefers-reduced-motion:reduce)').matches),role:store.get('role','s'),fear:store.get('fear',1),place:store.get('place',-1),beast:store.get('beast',-1),clean:store.get('clean',false),gfx:store.get('gfx',0),uid:store.get('uid',null)};
 if(!cfg.uid){cfg.uid=Math.random().toString(36).slice(2,12);store.set('uid',cfg.uid)}if(!cfg.name)cfg.name='Subject'+(10+Math.random()*89|0);
 let friends=store.get('friends',{});
 const G={on:false,host:false,online:false,code:'',phase:'wait',t:0,br:[0,0,0,0],pl:new Map(),my:0,next:1,snapT:0,why:''};
@@ -162,7 +162,7 @@ for(const n of ['gesturestart','contextmenu','dblclick'])document.addEventListen
 function pads(){$('padS').hidden=me.role==='m';$('padM').hidden=me.role!=='m';$('bar').hidden=me.role==='m'}
 
 /* ---------- Screens ---------- */
-const PAGES=['warn','files','menu','solo','priv','you','how','set','pause','people','wait'];let backTo='menu';
+const PAGES=['load','warn','files','menu','solo','priv','you','how','set','pause','people','wait'];let backTo='menu';
 function show(id){if(id==='set')backTo=G.on?'pause':'menu';if(id==='back')id=backTo;for(const p of PAGES)$(p).hidden=p!==id;if(id==='files')listFiles();if(id==='you')masks();if(id==='menu')menuInfo()}
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>{Snd.wake();show(b.dataset.go)}));
 function pause(p){paused=p;letGo();if(p)document.exitPointerLock?.();show(p?'pause':'');$('codeline').textContent=G.code?'Server code: '+G.code:G.online?'You are online. The ward does not stop.':'';$('copy').hidden=!G.code;$('copy').textContent='Copy invite'}
@@ -172,7 +172,7 @@ $('joinB').onclick=()=>{const c=$('code').value.toUpperCase().replace(/[^A-Z0-9]
 $('copy').onclick=async()=>{const u=location.origin+location.pathname+'?ward='+G.code;try{await navigator.clipboard.writeText(u);$('copy').textContent='Copied'}catch{$('copy').textContent=G.code}};
 $('role').addEventListener('click',e=>{const v=e.target.dataset.v;if(v){cfg.role=v;store.set('role',v);roles()}});const roles=()=>[...$('role').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===cfg.role));roles();
 function seg(id,key,after){const box=$(id),up=()=>[...box.children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===cfg[key]));box.addEventListener('click',e=>{if(e.target.dataset.v){cfg[key]=+e.target.dataset.v;store.set(key,cfg[key]);for(const s of document.querySelectorAll(`[data-seg=${key}]`))[...s.children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===cfg[key]))}});box.dataset.seg=key;up()}
-seg('place','place');seg('beast','beast');seg('fear','fear');seg('fear2','fear');
+seg('place','place');seg('beast','beast');seg('fear','fear');seg('fear2','fear');seg('gfx','gfx');$('gfx').addEventListener('click',()=>gfx());
 function masks(){const box=$('masks');box.textContent='';$('lvl').textContent='Level '+level()+'. '+prog.xp+' XP';MASKS.forEach(([n,l],i)=>{const b=document.createElement('button');b.textContent=level()>=l?n:n+' (level '+l+')';b.disabled=level()<l;b.setAttribute('aria-pressed',prog.mask===i);b.onclick=()=>{prog.mask=i;save();masks()};box.append(b)})}
 function menuInfo(){const n=nightly(),done=prog.lastNight===n.day;$('nightI').textContent=THEMES[n.theme].name+', '+MODS[n.mod].toLowerCase()+(done?'. Survived. Streak '+prog.streak:'')}
 $('night').onclick=()=>{Snd.wake();hostGame(false,'',today())};
@@ -221,7 +221,7 @@ function drawGame(dt){hideMenuMon();const m=mine();if(!m)return;const mon=me.rol
  for(const e of G.pl.values()){if(!e.av)continue;const own=e.id===G.my;if(!own){if(e.rp.distanceTo(e.p)>5){e.rp.copy(e.p);e.av.last=null}else e.rp.lerp(e.p,G.host?1:Math.min(1,13*dt))}
   const vis=e.st!=='e'&&!e.hid&&!(ghost&&e.rp.distanceTo(eye)<1.6),old=Math.floor(e.av.ph/Math.PI);pose(e,dt,clock,eye);e.av.root.visible=vis;for(const a of e.av.arms)for(const o of [a.up,a.fo,a.el,a.hand])o.visible=vis;
   e.av.mark.visible=!own&&e.role==='s'&&mon&&me.senseT>0;if(own)for(const o of e.av.root.children)o.visible=false;
-  if(Math.floor(e.av.ph/Math.PI)!==old&&(e.ground||e.climbing)&&vis){const d=own?0:e.rp.distanceTo(me.p);Snd.step((e.role==='m'?.32:.16)*Math.max(0,1-d/20)*(own?.6:1),e.role==='m')}}
+  if(Math.floor(e.av.ph/Math.PI)!==old&&(e.ground||e.climbing)&&vis){const d=own?0:e.rp.distanceTo(me.p);Snd.step((e.role==='m'?.32:.16)*Math.max(0,1-d/20)*(own?.6:1),e.role==='m');if(d<12&&e.ground){if(theme.water){FX.splash(e.rp,6);Snd.hiss(1300,.16,.09*Math.max(0,1-d/12),1,0,500)}else if(e.slid||Math.random()<.35)FX.puff(V(e.rp.x,.1,e.rp.z),e.slid?4:1,undefined,.06,.25)}}}
  const sp=Math.hypot(me.v.x,me.v.z),ph=m.av?.ph||0;if(VR.on)cam.position.set(0,0,0);else{cam.position.copy(eye);cam.position.y+=ghost?0:Math.abs(Math.sin(ph))*.07*Math.min(1,sp/4);cam.rotation.set(me.pitch,me.yaw,Math.sin(ph)*.018*Math.min(1,sp/4)+me.tilt,'YXZ')}
  if(!drawScare(dt)){
  // fear
@@ -246,8 +246,8 @@ function size(){if(VR.on)return;if(W===innerWidth&&H===innerHeight&&Q===quality)
 function sim(dt){clock+=dt;gamepad(dt);if(!G.on)return;if(paused&&!G.online)return;if(G.host)hostTick(dt);meTick(dt);if(!G.host&&Net.up&&performance.now()-Net.seen>14000)hostGone()}
 function frame(t,xf){const raw=(t-last)/1000||.016,dt=Math.min(.05,raw);last=t;size();
  // drop detail on slow phones
- slow+=((raw>.03?1:0)-slow)*.02;if(slow>.8&&!document.hidden&&!VR.on){slow=.2;if(quality>.8)quality=quality>1.1?1:.75;else if(torch.castShadow)torch.castShadow=false}
- VR.read(dt,xf);sim(dt);if(G.on)drawGame(dt);else drawMenu(dt);if(VR.on)VR.place(dt);if(sayT>0&&(sayT-=dt)<=0)$('say').style.opacity=0;gl.render(scene,cam)}
+ slow+=((raw>.03?1:0)-slow)*.02;if(slow>.8&&!document.hidden&&!VR.on&&cfg.gfx===0){slow=.2;if(quality>1.1)quality=1;else if(Post.on)Post.set(false);else if(torch.castShadow)torch.castShadow=false;else if(quality>.8)quality=.75}
+ VR.read(dt,xf);sim(dt);if(G.on)drawGame(dt);else drawMenu(dt);if(VR.on)VR.place(dt);if(sayT>0&&(sayT-=dt)<=0)$('say').style.opacity=0;if(G.on)FX.tick(paused&&!G.online?0:dt,eye);else FX.tick(dt,cam.position);Post.render()}
 document.addEventListener('visibilitychange',()=>{letGo();if(document.hidden&&G.on&&!G.online)pause(true)});
 
 /* ---------- PS5, Xbox and other controllers ---------- */
