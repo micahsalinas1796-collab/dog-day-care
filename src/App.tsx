@@ -156,7 +156,7 @@ function PlayHud({ h, g }: { h: Hud; g: Game }) {
       <div className="goal">
         <strong>{h.banked.toLocaleString()}<small> / {h.quota.toLocaleString()} gold</small></strong>
         <div className="bar"><i style={{ width: `${Math.min(100, h.banked / h.quota * 100)}%` }} /></div>
-        <span>{heist ? `Night ${h.night}, ${h.lives} ${h.lives === 1 ? 'life' : 'lives'} left` : `Caught ${h.catches} of 10`}</span>
+        <span>{heist ? `Night ${h.night}, ${h.lives} ${h.lives === 1 ? 'life' : 'lives'} left` : `Caught ${h.catches} of 5`}</span>
       </div>
       <div className={`clock ${h.time < 60 ? 'low' : ''}`}>
         <strong>{h.blackout ? 'Alarm!' : clock(h.time)}</strong>

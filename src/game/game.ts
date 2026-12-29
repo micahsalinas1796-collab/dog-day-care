@@ -372,7 +372,7 @@ export class Game {
     for (let i = 0; i < count; i++) this.mates.push(new Mate(this, crew[i % 3][0], crew[i % 3][1], i));
     if (this.mode === 'monster') {
       this.pos.copy(this.world.randomSpot(16, Math.random)); this.pos.y = 1.5;
-      this.toast('You are Red-Eye. Catch 10 apes before they crush 2,500 gold.', 'bad');
+      this.toast('You are Red-Eye. Catch 5 apes before they crush 2,500 gold.', 'bad');
     } else {
       this.pos.set(0, 1.2, 3); this.yaw = 0; this.pitch = 0;
       const kinds: MonsterKind[] = n === 1 ? ['echo'] : n === 2 ? ['echo', 'redeye'] : ['echo', 'redeye', 'statue'];
@@ -521,8 +521,8 @@ export class Game {
       this.vel.x += this.v2.x * 5; this.vel.z += this.v2.z * 5;
       for (const m of this.mates) if (m.down <= 0 && Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z) < 2.6 && this.canSee(m.pos, 1)) {
         m.knock(); this.catches++; audio.play('hit');
-        this.toast(`Caught ${m.name}. ${Math.max(0, 10 - this.catches)} to go.`, 'good');
-        if (this.catches >= 10) this.finish(true, `You caught 10 apes. They crushed only ${this.banked.toLocaleString()} gold.`);
+        this.toast(`Caught ${m.name}. ${Math.max(0, 5 - this.catches)} to go.`, 'good');
+        if (this.catches >= 5) this.finish(true, `You caught 5 apes. They crushed only ${this.banked.toLocaleString()} gold.`);
         break;
       }
       return;
@@ -615,7 +615,7 @@ export class Game {
     this.left -= dt; this.grace -= dt; this.beatCd -= dt; this.hurt = Math.max(0, this.hurt - dt * 0.7);
     if (this.left < 60 && this.warned === 0) { this.warned = 1; audio.play('alarm', 0.6); this.toast('One minute until the alarm.', 'bad'); }
     if (this.left <= 0 && !this.blackout) {
-      if (this.mode === 'monster') { this.finish(false, `Time ran out. You caught ${this.catches} of 10.`); return; }
+      if (this.mode === 'monster') { this.finish(false, `Time ran out. You caught ${this.catches} of 5.`); return; }
       this.blackout = true; audio.play('alarm');
       this.toast('Alarm! Nowhere is safe now, not even home.', 'bad');
     }
@@ -713,7 +713,7 @@ export class Game {
     this.world.ducking = this.crouching;
     const run = wantRun && !this.winded && this.grounded;
     const weight = 1 - this.held.reduce((a, l) => a + (l.heavy ? 0.16 : 0.045), 0);
-    const speed = (monster ? (run ? 6.3 : 4.2) : this.crouching ? 1.7 : run || (!this.grounded && wantRun) ? 5.9 : 3.5) * weight * (1 + up.speed * 0.08);
+    const speed = (monster ? (run ? 6.3 : 4.5) : this.crouching ? 1.7 : run || (!this.grounded && wantRun) ? 5.9 : 3.5) * weight * (1 + up.speed * 0.08);
     const cs = Math.cos(this.yaw), sn = Math.sin(this.yaw);
     const wx = (ix * cs + iz * sn) * speed, wz = (-ix * sn + iz * cs) * speed;
     const acc = Math.min(1, dt * (this.grounded ? 11 : 3));
@@ -998,7 +998,7 @@ export class Game {
       g.fillStyle = '#f6d75a'; g.font = font(78); g.fillText(`${this.banked} / ${this.quota}`, 24, 84);
       g.fillStyle = '#fff8dd'; g.font = font(54);
       g.fillText(this.left > 0 ? `Alarm in ${clock(this.left)}` : 'Alarm!', 24, 160);
-      g.fillText(this.mode === 'monster' ? `Caught ${this.catches} / 10` : `Holding ${this.held.length} / ${this.packSize}`, 24, 226);
+      g.fillText(this.mode === 'monster' ? `Caught ${this.catches} / 5` : `Holding ${this.held.length} / ${this.packSize}`, 24, 226);
       if (this.mode === 'heist') g.fillText(`Lives ${this.save.lives}   Cans ${this.cans}`, 24, 292);
       W.tex.needsUpdate = true;
     }

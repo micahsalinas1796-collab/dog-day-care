@@ -194,13 +194,13 @@ export class Mate extends Walker {
       return;
     }
     const hunted = g.mode === 'monster', safe = g.world.inHub(this.pos);
-    const threat = threats.find(t => flat(t, this.pos) < (hunted ? 8 : 7) && g.world.sees(t, this.pos));
+    const threat = threats.find(t => flat(t, this.pos) < (hunted ? 7.5 : 7) && g.world.sees(t, this.pos));
     if (threat && !safe && this.state !== 'flee') {
       this.state = 'flee'; this.wait = 3;
       g.sfxAt('whoop', this.pos, 0.9, 30);
       this.away.copy(this.escape(threat));
     }
-    const run = hunted ? 4.5 : 3.9;
+    const run = hunted ? 4.2 : 3.9;
     this.ape.pose = this.carrying ? 'carry' : 'walk';
     if (this.state === 'flee') {
       this.wait -= dt;
