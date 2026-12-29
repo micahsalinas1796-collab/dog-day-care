@@ -153,7 +153,7 @@ export const lootGeometry = {
   idol: () => getParts().head,
 };
 
-export interface Look { fur: number; skin: number; silver: number; eyes: number | null; scream?: boolean; stone?: boolean; scale: number }
+export interface Look { fur: number; skin: number; silver: number; eyes: number | null; rainbow?: boolean; scream?: boolean; stone?: boolean; scale: number }
 export const LOOKS = {
   player: { fur: 0x3a3a3f, skin: 0x3b3331, silver: 0x3a3a3f, eyes: 0x8a4f1d, scale: 1 },
   tank: { fur: 0x4a2f1f, skin: 0x3a2a24, silver: 0xa1764a, eyes: 0x8a4f1d, scale: 1.1 },
@@ -172,11 +172,11 @@ export const playerFx = { rainbow: { value: 0 }, time: { value: 0 } };
  * Real fur: each body part is drawn many times in one call, every copy a little further out and
  * keeping only the strands that are long enough to reach it.
  */
-function skinMaterial(kind: 'fur' | 'stone' | 'player') {
+function skinMaterial(kind: 'fur' | 'stone' | 'player' | 'rainbow') {
   const stone = kind === 'stone';
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: stone ? 0.95 : 0.72 });
   m.onBeforeCompile = s => {
-    s.uniforms.uRainbow = kind === 'player' ? playerFx.rainbow : { value: 0 };
+    s.uniforms.uRainbow = kind === 'player' ? playerFx.rainbow : { value: kind === 'rainbow' ? 1 : 0 };
     s.uniforms.uTime = playerFx.time;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 paint;varying vec3 vObj;varying float vFur;varying float vLayer;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -204,7 +204,7 @@ function skinMaterial(kind: 'fur' | 'stone' | 'player') {
   m.customProgramCacheKey = () => kind;
   return m;
 }
-let mats: Record<'fur' | 'stone' | 'player', THREE.Material> | null = null;
+let mats: Record<'fur' | 'stone' | 'player' | 'rainbow', THREE.Material> | null = null;
 const teethMat = new THREE.MeshStandardMaterial({ color: 0xa39877, roughness: 0.5 });
 const toothGeo = new THREE.ConeGeometry(0.013, 0.05, 6);
 const eyeGeo = new THREE.SphereGeometry(0.03, 16, 12);
@@ -218,11 +218,11 @@ function tintPaint(p: THREE.BufferAttribute, look: Look, out: Float32Array) {
     out[i * 3 + 2] = fur.b * e + skin.b * a + silver.b * b + 0.002 * d;
   }
 }
-const cache = new Map<Look, Map<string, THREE.InstancedBufferGeometry>>();
+const cache = new WeakMap<Look, Map<string, THREE.InstancedBufferGeometry>>();
 type PartName = keyof ReturnType<typeof sculptAll>;
 const eyePos = new THREE.Vector3(), partPos = new THREE.Vector3();
 function part(name: PartName, look: Look) {
-  mats ??= { fur: skinMaterial('fur'), stone: skinMaterial('stone'), player: skinMaterial('player') };
+  mats ??= { fur: skinMaterial('fur'), stone: skinMaterial('stone'), player: skinMaterial('player'), rainbow: skinMaterial('rainbow') };
   let mine = cache.get(look);
   if (!mine) cache.set(look, mine = new Map());
   let geo = mine.get(name);
@@ -235,7 +235,7 @@ function part(name: PartName, look: Look) {
     geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
     mine.set(name, geo);
   }
-  const g = geo, m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, look.stone ? mats.stone : look === LOOKS.player ? mats.player : mats.fur);
+  const g = geo, m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, look.stone ? mats.stone : look === LOOKS.player ? mats.player : look.rainbow ? mats.rainbow : mats.fur);
   m.onBeforeRender = (_r, _s, cam) => { // fewer fur layers further away
     const d = eyePos.setFromMatrixPosition(cam.matrixWorld).distanceTo(partPos.setFromMatrixPosition(m.matrixWorld));
     g.instanceCount = look.stone ? 1 : Math.max(1, Math.round(SHELLS * Math.min(1, 1.35 - d / 13)));
@@ -305,6 +305,7 @@ export class Gorilla {
   readonly head = new THREE.Group();
   pose: Pose = 'walk';
   lookYaw = 0;
+  lookPitch = 0;
   private body = new THREE.Group();
   private arms: Limb[];
   private legs: Limb[];
@@ -360,7 +361,7 @@ export class Gorilla {
     const bob = Math.sin(this.phase * Math.PI * 4) * 0.03 * Math.min(1, s) + Math.sin(this.phase * Math.PI * 2) * 0.07 * gallop;
     this.body.position.set(0, 0.6 + bob + breathe + up * 0.06 - (this.shown === 'sit' ? this.blend * 0.3 : 0), -0.32);
     this.body.rotation.set(-up * (this.shown === 'grab' ? 0.2 : 0.75) + Math.sin(this.phase * Math.PI * 2 + 1) * 0.1 * gallop, 0, Math.sin(this.phase * Math.PI * 2) * 0.05 * Math.min(1, s));
-    this.head.rotation.set(up * (this.shown === 'grab' ? 0.55 : 0.65) + breathe * 2 - bob * 0.6, this.lookYaw, Math.sin(this.time * 0.6) * 0.05);
+    this.head.rotation.set(up * (this.shown === 'grab' ? 0.55 : 0.65) + breathe * 2 - bob * 0.6 - this.lookPitch, this.lookYaw, Math.sin(this.time * 0.6) * 0.05);
 
     for (let i = 0; i < 2; i++) {
       const sx = i ? 1 : -1;

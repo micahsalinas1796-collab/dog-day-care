@@ -3,7 +3,7 @@ import { audio } from '../audio/audio';
 import { setPlayerColor } from './gorilla';
 
 type Skin = 'plain' | 'gold' | 'rainbow';
-interface Me { rgb: [number, number, number]; skin: Skin; codes: string[] }
+interface Me { rgb: [number, number, number]; skin: Skin; codes: string[]; name: string }
 const KEY = 'willa.me';
 
 /** Codes people can type into the lobby computer. */
@@ -13,14 +13,17 @@ const CODES: Record<string, { says: string; skin?: Skin }> = {
   LEVEL0: { says: '+500 GOLD EVERY NEW RUN' },
 };
 
-export const me: Me = { rgb: [2, 2, 3], skin: 'plain', codes: [] };
+export const me: Me = { rgb: [2, 2, 3], skin: 'plain', codes: [], name: '' };
 try { Object.assign(me, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* optional */ } };
+export const store = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* optional */ } };
 export const hasCode = (c: string) => me.codes.includes(c);
+/** The colour other players should see: fur hex and whether it is rainbow. */
+export const myFur = { hex: 0, rainbow: false };
 export function applyMe() {
   // 0 to 9 per channel, lifted a little so black fur still shows its strands.
   const c = new THREE.Color().setRGB(...me.rgb.map(v => 0.05 + v / 9 * 0.9) as [number, number, number], THREE.SRGBColorSpace);
-  setPlayerColor(me.skin === 'gold' ? 0xf0a512 : c.getHex(), me.skin === 'rainbow');
+  myFur.hex = me.skin === 'gold' ? 0xf0a512 : c.getHex(); myFur.rainbow = me.skin === 'rainbow';
+  setPlayerColor(myFur.hex, myFur.rainbow);
 }
 
 const ROWS: [string, number][][] = [

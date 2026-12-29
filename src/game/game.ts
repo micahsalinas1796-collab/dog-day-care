@@ -6,10 +6,12 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, HEIGHT, makeRng } from './world';
 import { Gorilla, LOOKS, lootGeometry, makeArm, playerFx } from './gorilla';
-import type { Limb } from './gorilla';
+import type { Limb, Look } from './gorilla';
 import { Mate, Monster, MONSTER_NAMES } from './actors';
 import type { MonsterKind } from './actors';
-import { Computer, applyMe, hasCode } from './computer';
+import { Computer, applyMe, hasCode, me, myFur } from './computer';
+import { Net, cleanName, num } from './net';
+import type { Json, OpenGame } from './net';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { audio } from '../audio/audio';
 import type { Sfx } from '../audio/audio';
@@ -43,6 +45,12 @@ export interface Hud {
   carrying: number; pack: number; stamina: number; noise: number; beat: number; cans: number; home: number; homeDist: number;
   prompt: string; danger: number; hidden: boolean; blackout: boolean; crouch: boolean; light: boolean; up: Record<UpgradeId, number>;
   catches: number; won: boolean; reason: string; hurt: number; canContinue: number; vr: boolean; newThreat: string; atComputer: boolean;
+  menu: boolean; net: { status: Net['status']; busy: boolean; error: string; code: string; host: boolean; players: string[]; games: OpenGame[] };
+}
+/** Anyone a monster can hunt: you, or a friend in your game. */
+export interface Prey {
+  readonly pos: THREE.Vector3; readonly crouching: boolean; readonly hidden: boolean; readonly lightOn: boolean; readonly noiseLevel: number;
+  readonly vulnerable: boolean; sees(p: THREE.Vector3, h: number): boolean;
 }
 export type Tone = 'good' | 'bad' | 'info';
 
@@ -50,10 +58,16 @@ export class Loot {
   readonly pos = new THREE.Vector3();
   claimed = false;
   gone = false;
+  id = 0;
+  /** Which friend is holding this, as the host knows it. */
+  owner = '';
+  moved = false;
+  touched = -9;
   constructor(readonly mesh: THREE.Object3D, readonly value: number, readonly heavy: boolean, readonly name: string, p: THREE.Vector3) { this.pos.copy(p); this.rest(); }
   private rest() { this.mesh.position.copy(this.pos); this.mesh.position.y += 0.3; this.mesh.visible = true; }
   take() { this.gone = true; this.claimed = false; this.mesh.visible = false; }
-  release(p: THREE.Vector3) { this.pos.set(p.x, 0, p.z); this.gone = false; this.claimed = false; this.rest(); }
+  release(p: THREE.Vector3) { this.pos.set(p.x, 0, p.z); this.moved = true; this.owner = ''; this.gone = false; this.claimed = false; this.rest(); }
+  putBack() { this.gone = false; this.rest(); }
   follow(root: THREE.Object3D, s: number) {
     this.mesh.visible = true;
     this.mesh.position.set(0, 0.75 * s, 0.75 * s).applyAxisAngle(THREE.Object3D.DEFAULT_UP, root.rotation.y).add(root.position);
@@ -61,6 +75,64 @@ export class Loot {
 }
 
 const RED = new THREE.Color(0xff6a4a), RED_LOW = new THREE.Color(0x6b1c10);
+/** Another player's ape. */
+class Friend implements Prey {
+  readonly pos = new THREE.Vector3();
+  readonly to = new THREE.Vector3();
+  ape: Gorilla | null = null;
+  name = ''; fur = ''; yaw = 0; pitch = 0; toYaw = 0;
+  crouching = false; hidden = false; lightOn = false; open = false; beating = false; carrying = false;
+  noiseLevel = 0; round = -1; grace = 0; fresh = true; gap = 0;
+  private tag: THREE.Sprite | null = null;
+  constructor(private g: Game, readonly peer: string) {}
+  get vulnerable() { return this.open && this.grace <= 0 && this.round === this.g.roundTag && (this.g.blackout || !this.g.world.inHub(this.pos)); }
+  sees(p: THREE.Vector3, h: number) {
+    const c = Math.cos(this.pitch);
+    return this.round === this.g.roundTag && this.g.inView(this.pos, new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c), p, h, 0.68);
+  }
+  dress(name: string, hex: number, rainbow: boolean) {
+    const key = `${name}|${hex}|${rainbow}`;
+    if (key === this.fur) return;
+    this.fur = key; this.name = name;
+    this.remove();
+    const look: Look = { ...LOOKS.player, fur: hex, silver: new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.16).getHex(), rainbow };
+    this.ape = new Gorilla(look);
+    const c = document.createElement('canvas'); c.width = 320; c.height = 72;
+    const q = c.getContext('2d')!;
+    q.font = '600 46px "Barlow Condensed", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle';
+    const w = Math.min(310, q.measureText(name).width + 36);
+    q.fillStyle = 'rgba(43,34,12,.85)'; q.fillRect(160 - w / 2, 4, w, 62);
+    q.fillStyle = '#fff8dd'; q.fillText(name, 160, 38, 290);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false, fog: false }));
+    this.tag.scale.set(1.1, 0.25, 1); this.tag.position.y = 1.95;
+    this.ape.root.add(this.tag);
+    this.g.scene.add(this.ape.root);
+  }
+  update(dt: number) {
+    this.grace -= dt;
+    const jump = this.fresh || this.pos.distanceTo(this.to) > 6, k = jump ? 1 : Math.min(1, dt * 11), ox = this.pos.x, oz = this.pos.z;
+    this.fresh = false;
+    this.pos.lerp(this.to, k);
+    this.yaw += Math.atan2(Math.sin(this.toYaw - this.yaw), Math.cos(this.toYaw - this.yaw)) * k;
+    if (!this.ape) return;
+    const r = this.ape.root;
+    r.visible = this.round === this.g.roundTag;
+    if (!r.visible) return;
+    r.position.set(this.pos.x, Math.max(0, this.pos.y - (this.crouching ? 0.66 : 1.2)), this.pos.z);
+    r.rotation.y = this.yaw + Math.PI;
+    r.scale.y += ((this.crouching ? 0.66 : 1) - r.scale.y) * k;
+    this.ape.lookPitch = Math.max(-0.6, Math.min(0.7, this.pitch));
+    this.ape.pose = this.beating ? 'beat' : this.carrying ? 'carry' : 'walk';
+    const s = jump ? 0 : Math.hypot(this.pos.x - ox, this.pos.z - oz) / dt;
+    if (this.ape.update(dt, s < 0.15 ? 0 : Math.min(7, s))) this.g.sfxAt('step', this.pos, this.crouching ? 0.1 : 0.5, 14);
+  }
+  remove() {
+    this.ape?.root.removeFromParent(); this.ape = null;
+    if (this.tag) { this.tag.material.map?.dispose(); this.tag.material.dispose(); this.tag = null; }
+  }
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const ARM_POLE = [new THREE.Vector3(-1, -0.6, 0.4), new THREE.Vector3(1, -0.6, 0.4)];
 
@@ -207,6 +279,14 @@ export class Game {
       this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.5, 1.05));
       this.composer.addPass(new OutputPass());
     }
+    const g = this;
+    this.self = {
+      pos: this.pos,
+      get crouching() { return g.crouching; }, get hidden() { return g.hidden; }, get lightOn() { return g.lightOn; }, get noiseLevel() { return g.noiseLevel; },
+      get vulnerable() { return g.vulnerable(); }, sees: (p, h) => g.canSee(p, h),
+    };
+    this.preyList = [this.self];
+    this.net.onLost = why => { this.dropFriends(); this.showTitle(); this.toast(why, 'bad'); };
     this.dpr = Math.min(devicePixelRatio, this.isTouch ? 1.5 : 1.75);
     this.resize();
     this.bind();
@@ -215,6 +295,27 @@ export class Game {
   }
 
   // ---- lifecycle ----------------------------------------------------------
+  // Co-op
+  readonly net = new Net();
+  /** Showing the main menu rather than walking the lobby. */
+  menu = true;
+  private seed = 0;
+  private round = 0;
+  private friends = new Map<string, Friend>();
+  private preyList: Prey[] = [];
+  private self!: Prey;
+  private noiseOut = 0;
+  private sendT = 0;
+  private hostGone = 0;
+  private pending: { t: number; m: Monster; f: Friend }[] = [];
+  private hostMates: number[][] = [];
+  private hostStates: number[] = [];
+  /** Players only see each other in the same place: 0 is the lobby, otherwise the round. */
+  get roundTag() { return this.phase === 'title' ? 0 : this.round; }
+  /** The night keeps running behind the pause screen when friends are in it. */
+  get live() { return this.phase === 'play' || (this.phase === 'pause' && this.net.active); }
+  preys(): Prey[] { return this.preyList; }
+
   private cleanups: (() => void)[] = [];
   private listen<T extends Event>(t: EventTarget, n: string, f: (e: T) => void) {
     t.addEventListener(n, f as EventListener);
@@ -223,6 +324,7 @@ export class Game {
   dispose() {
     cancelAnimationFrame(this.raf);
     this.renderer.setAnimationLoop(null);
+    this.net.leave();
     this.cleanups.forEach(f => f());
     this.world.dispose();
     this.composer?.dispose();
@@ -241,8 +343,17 @@ export class Game {
     this.composer?.setSize(w, h);
   }
   private bind() {
+    // A host whose tab is in the background keeps the night going for everyone else.
+    let slept = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now(), gap = Math.min(2, (now - slept) / 1000);
+      slept = now;
+      if (document.hidden && this.net.active) for (let t = 0; t < gap; t += 0.05) this.tick(0.05);
+    }, 250);
+    this.cleanups.push(() => clearInterval(timer));
     this.listen(window, 'resize', () => this.resize());
     this.listen<KeyboardEvent>(window, 'keydown', e => {
+      if (e.target instanceof HTMLInputElement) return;
       if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter') && this.phase !== 'play') return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && this.phase === 'play') e.preventDefault();
       if (this.phase === 'title' && this.atComputer) {
@@ -254,6 +365,7 @@ export class Game {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === 'Escape' || e.code === 'KeyP') { if (this.phase === 'play') this.pause(); else if (this.phase === 'pause') this.resume(); }
+      if (this.phase === 'title' && this.menu) return;
       if (this.phase === 'title' && e.code === 'KeyE') this.use();
       if (this.phase !== 'play') return;
       if (e.code === 'KeyE') this.use();
@@ -268,6 +380,7 @@ export class Game {
     let drag = -1, lx = 0, ly = 0, moved = 0;
     this.listen<PointerEvent>(el, 'pointerdown', e => {
       if (this.phase === 'title') {
+        if (this.menu) return;
         this.aim.set(e.clientX / el.clientWidth * 2 - 1, 1 - e.clientY / el.clientHeight * 2);
         if (this.atComputer) { const key = this.computer?.pick(this.aim, this.camera); if (key) { audio.start(); this.computer!.press(key); } return; }
       } else if (this.phase !== 'play') return;
@@ -307,53 +420,70 @@ export class Game {
   // ---- flow ---------------------------------------------------------------
   private setWorld(night: number, lobby = false) {
     this.computer?.dispose(); this.computer = null; this.atComputer = false;
+    this.pending = []; this.hostMates = []; this.hostStates = [];
     this.world?.dispose();
     for (const a of [...this.monsters, ...this.mates]) a.ape.root.removeFromParent();
     if (this.poser) { this.poser.root.removeFromParent(); this.poser = null; }
     for (const l of this.loot) l.mesh.removeFromParent();
     for (const b of this.thrown) b.mesh.removeFromParent();
     this.monsters = []; this.mates = []; this.loot = []; this.held = []; this.thrown = [];
-    this.world = new World(night, makeRng((Math.random() * 2 ** 32) >>> 0), lobby);
+    this.world = new World(night, makeRng(this.seed), lobby);
     this.scene.add(this.world.group);
   }
-  showTitle() {
+  /** Leave any co-op game and go back to the main menu. */
+  quit() { this.net.leave(); this.dropFriends(); this.showTitle(); }
+  showTitle(menu = true) {
     this.unlock();
     this.phase = 'title';
     this.blackout = false;
     this.mode = 'heist';
+    this.seed = 1;
     this.setWorld(1, true);
     applyMe();
     this.poser = new Gorilla(LOOKS.player);
-    this.poser.root.position.set(-3.45, 0, -6.0);
-    this.poser.root.rotation.y = 0.12;
     this.scene.add(this.poser.root);
     this.computer = new Computer(-4, -4.5);
     this.world.addBox(-4, -4.5, 1.05, 0.52, 1.4);
     this.scene.add(this.computer.group);
-    this.pos.set(-0.9, 1.2, 0.6); this.yaw = 0.42; this.pitch = -0.02; this.vel.set(0, 0, 0);
+    this.pos.set(-0.9 + (menu ? 0 : Math.random() * 2.4), 1.2, 0.6 + (menu ? 0 : Math.random() * 2)); this.yaw = 0.42; this.pitch = -0.02; this.vel.set(0, 0, 0);
     this.stamina = 1; this.held = [];
     this.scare = null; this.hurt = 0; this.danger = 0;
     audio.setDread(0);
+    this.setMenu(menu);
     if (this.renderer.xr.isPresenting) this.seatRig();
+    this.push();
+  }
+  /** Switch between the main menu shot and walking around the lobby. */
+  setMenu(on: boolean) {
+    if (this.phase !== 'title' || !this.poser) return;
+    this.menu = on; this.atComputer = false; this.keys.clear();
+    if (on) { this.poser.root.position.set(1.1, 0, -1.3); this.poser.root.rotation.y = -0.28; }
+    else { this.poser.root.position.set(-3.45, 0, -6.0); this.poser.root.rotation.y = 0.12; }
     this.push();
   }
   /** Walk the player up to the lobby computer on the given screen, or step away from it. */
   useComputer(tab: 'COLOR' | 'CODE' | null) {
     if (this.phase !== 'title' || !this.computer) return;
     audio.start();
+    if (this.menu) this.setMenu(false);
     this.atComputer = tab !== null; this.keys.clear(); this.touch.x = this.touch.y = 0;
     if (tab) { this.computer.press(tab); this.pos.set(-4, 1.2, -3.3); this.yaw = 0; this.pitch = -0.1; }
     this.push();
   }
   start(mode: Mode, resume = false) {
     audio.start();
+    if (this.net.guest) return;
     this.mode = mode;
     this.save = (resume && read<Save>(RUN)) || freshSave();
     if (!resume && hasCode('LEVEL0')) this.save.gold = 500;
+    if (this.net.active) this.save.lives = this.maxLives;
     this.beginNight();
   }
   get night() { return this.save.night; }
-  private beginNight() {
+  /** Friends share one pool of lives. */
+  get maxLives() { return this.net.active ? 5 : 3; }
+  private beginNight(seed = (Math.random() * 2 ** 32) >>> 0, round = this.round + 1) {
+    this.seed = seed; this.round = round;
     const n = this.mode === 'monster' ? 3 : this.save.night, up = this.save.up;
     this.setWorld(n);
     this.phase = 'play';
@@ -368,19 +498,19 @@ export class Game {
     const total = this.loot.reduce((a, l) => a + l.value, 0);
     this.quota = this.mode === 'monster' ? 2500 : Math.round(total * Math.min(0.4 + n * 0.015, 0.52) / 50) * 50;
     const crew = [[LOOKS.tank, 'Tank'], [LOOKS.kibo, 'Kibo'], [LOOKS.moss, 'Moss']] as const;
-    const count = this.mode === 'monster' ? 6 : 2;
+    const count = this.mode === 'monster' ? 6 : this.net.guest ? 0 : this.net.active ? Math.max(0, 2 - this.friends.size) : 2;
     for (let i = 0; i < count; i++) this.mates.push(new Mate(this, crew[i % 3][0], crew[i % 3][1], i));
     if (this.mode === 'monster') {
       this.pos.copy(this.world.randomSpot(16, Math.random)); this.pos.y = 1.5;
       this.toast('You are Red-Eye. Catch 5 apes before they crush 2,500 gold.', 'bad');
     } else {
-      this.pos.set(0, 1.2, 3); this.yaw = 0; this.pitch = 0;
+      this.pos.set(this.net.active ? Math.random() * 5 - 2.5 : 0, 1.2, 3); this.yaw = 0; this.pitch = 0;
       const kinds: MonsterKind[] = n === 1 ? ['echo'] : n === 2 ? ['echo', 'redeye'] : ['echo', 'redeye', 'statue'];
       if (n >= 6) kinds.push('echo');
       if (n >= 9) kinds.push('redeye');
       if (n >= 12) kinds.push('statue');
       this.monsters = kinds.map(k => new Monster(this, k));
-      write(RUN, this.save);
+      this.persist();
       this.toast(`Night ${n}. Bring back ${this.quota.toLocaleString()} gold.`, 'info');
     }
     if (this.renderer.xr.isPresenting) this.seatRig();
@@ -388,6 +518,8 @@ export class Game {
     audio.play('click');
     this.push();
   }
+  /** Co-op runs belong to the group, so only solo runs are saved. */
+  private persist() { if (!this.net.active) write(RUN, this.save); }
   pause() {
     if (this.phase !== 'play') return;
     this.phase = 'pause'; this.keys.clear(); this.touch.x = this.touch.y = 0; this.touch.sprint = this.touch.climb = false;
@@ -396,26 +528,27 @@ export class Game {
   resume() { if (this.phase === 'pause') { this.phase = 'play'; audio.start(); this.lock(); this.push(); } }
   buy(id: UpgradeId): boolean {
     const u = UPGRADES.find(k => k.id === id)!, cost = this.price(id);
-    if (this.phase !== 'shop' || this.save.gold < cost || this.save.up[id] >= u.max || (id === 'heart' && this.save.lives >= 3)) { audio.play('deny'); return false; }
+    if (this.phase !== 'shop' || this.save.gold < cost || this.save.up[id] >= u.max || (id === 'heart' && this.save.lives >= this.maxLives)) { audio.play('deny'); return false; }
+    if (this.net.guest) { this.net.emit('buy', id); return true; }
     this.save.gold -= cost;
     if (id === 'heart') this.save.lives++; else this.save.up[id]++;
-    write(RUN, this.save);
+    this.persist();
     audio.play('chime'); this.push();
     return true;
   }
   price(id: UpgradeId) { return UPGRADES.find(k => k.id === id)!.cost * (id === 'heart' ? 1 : 1 + this.save.up[id]); }
-  nextNight() { if (this.phase === 'shop') this.beginNight(); }
+  nextNight() { if (this.phase === 'shop' && !this.net.guest) this.beginNight(); }
   private escape() {
     this.save.gold += this.banked;
     this.save.night++;
-    write(RUN, this.save);
+    this.persist();
     if (this.save.night > (read<number>(BEST) ?? 0)) write(BEST, this.save.night);
     this.phase = 'shop'; this.menuIndex = 0;
     this.unlock(); audio.play('win'); audio.setDread(0); this.push();
   }
   private finish(won: boolean, reason: string) {
     this.phase = 'over'; this.won = won; this.reason = reason; this.menuIndex = 0;
-    if (this.mode === 'heist') write(RUN, null);
+    if (this.mode === 'heist' && !this.net.active) write(RUN, null);
     this.unlock(); audio.play(won ? 'win' : 'lose'); audio.setDread(0); this.push();
   }
 
@@ -423,8 +556,9 @@ export class Game {
     const gem = new THREE.OctahedronGeometry(0.17), bar = new THREE.CylinderGeometry(0.1, 0.15, 0.46, 4, 1).rotateY(Math.PI / 4).rotateZ(Math.PI / 2).toNonIndexed();
     bar.computeVertexNormals();
     const stack = mergeGeometries([bar.clone().translate(0, 0, -0.14), bar.clone().translate(0, 0, 0.14), bar.clone().translate(0, 0.2, 0)]);
+    const rnd = makeRng(this.seed ^ 0x5bd1e995);
     for (const p of this.world.lootSpots(count)) {
-      const r = Math.random();
+      const r = rnd();
       let m: THREE.Object3D, v: number, name: string;
       if (r < 0.52) { m = new THREE.Mesh(bar, this.goldMat); v = 100; name = 'gold bar'; }
       else if (r < 0.76) { m = new THREE.Mesh(stack, this.goldMat); m.scale.setScalar(0.85); v = 150; name = 'stack of gold'; }
@@ -432,7 +566,9 @@ export class Game {
       else { m = new THREE.Mesh(lootGeometry.idol(), this.goldMat); m.scale.setScalar(0.95); v = 500; name = 'golden ape idol'; }
       m.rotation.y = Math.random() * 6;
       this.scene.add(m);
-      this.loot.push(new Loot(m, v, v === 500, name, p));
+      const l = new Loot(m, v, v === 500, name, p);
+      l.id = this.loot.length;
+      this.loot.push(l);
     }
   }
   pickLootFor(p: THREE.Vector3): Loot | null {
@@ -458,20 +594,34 @@ export class Game {
     const wall = d < 40 && !this.world.sees(this.pos, p) ? 0.6 : 1;
     audio.play(n, vol * wall * Math.max(0, 1 - d / range) ** 1.6, d > 0.5 ? right / d * 0.85 : 0);
   }
-  noise(p: THREE.Vector3, radius: number) { for (const m of this.monsters) m.hear(p, radius); }
-  vulnerable() { return this.phase === 'play' && this.grace <= 0 && !this.scare && (this.blackout || !this.world.inHub(this.pos)); }
+  /** Show a warning to whichever player it is about. */
+  tell(q: Prey, text: string) { if (q === this.self) this.toast(text, 'bad'); else if (q instanceof Friend) this.net.emit('say', q.peer, text); }
+  noise(p: THREE.Vector3, radius: number) {
+    if (this.net.guest) { this.noiseOut = Math.max(this.noiseOut, radius); return; }
+    for (const m of this.monsters) m.hear(p, radius);
+  }
+  vulnerable() { return this.live && this.grace <= 0 && !this.scare && (this.blackout || !this.world.inHub(this.pos)); }
   canSee(p: THREE.Vector3, h: number): boolean {
+    return this.inView(this.pos, this.camera.getWorldDirection(this.v2), p, h, this.camera.aspect < 1 ? 0.86 : 0.68);
+  }
+  inView(eye: THREE.Vector3, look: THREE.Vector3, p: THREE.Vector3, h: number, cone: number): boolean {
     this.v1.set(p.x, h, p.z);
-    const d = this.v1.distanceTo(this.pos);
-    if (d > 24 || !this.world.sees(this.pos, p)) return false;
-    this.camera.getWorldDirection(this.v2);
-    return this.v1.sub(this.pos).normalize().dot(this.v2) > (this.camera.aspect < 1 ? 0.86 : 0.68) || d < 0.6;
+    const d = this.v1.distanceTo(eye);
+    if (d > 24 || !this.world.sees(eye, p)) return false;
+    return this.v1.sub(eye).normalize().dot(look) > cone || d < 0.6;
   }
   private v1 = new THREE.Vector3();
   private v2 = new THREE.Vector3();
   private v3 = new THREE.Vector3();
 
-  caught(m: Monster) {
+  caught(m: Monster, prey: Prey = this.self) {
+    if (prey instanceof Friend) {
+      prey.grace = 7;
+      m.stun(1.6);
+      this.pending.push({ t: 1.3, m, f: prey });
+      this.net.emit('caught', prey.peer, this.monsters.indexOf(m));
+      return;
+    }
     if (!this.vulnerable()) return;
     this.scare = { m, t: 0 };
     this.sfxAt('roar', this.pos, 1.2, 10); audio.play('hit', 0.8);
@@ -479,17 +629,21 @@ export class Game {
   }
   private afterCatch(m: Monster) {
     this.scare = null;
-    for (const l of this.held) l.release(m.pos);
+    if (this.net.guest && this.held.length) this.net.emit('drop', this.held.map(l => l.id), Math.round(m.pos.x * 10) / 10, Math.round(m.pos.z * 10) / 10);
+    for (const l of this.held) { l.release(m.pos); l.touched = this.time; }
     const lost = this.held.length;
     this.held = [];
-    this.save.lives--;
     this.hurt = 1;
-    for (const k of this.monsters) k.scatter(k === m ? 6 : 2);
-    if (this.save.lives <= 0) { this.finish(false, `${MONSTER_NAMES[m.kind]} got you on night ${this.night}.`); return; }
-    write(RUN, this.save);
+    if (!this.net.guest) {
+      this.save.lives--;
+      if (this.net.active) { m.scatter(6); this.net.emit('say', '*', `${this.myName} got grabbed. ${this.save.lives} lives left.`); }
+      else for (const k of this.monsters) k.scatter(k === m ? 6 : 2);
+      if (this.save.lives <= 0) { this.finish(false, `${MONSTER_NAMES[m.kind]} got ${this.net.active ? 'your crew' : 'you'} on night ${this.night}.`); return; }
+      this.persist();
+    }
     this.pos.set(0, 1.2, 1); this.vel.set(0, 0, 0); this.pitch = 0; this.grace = 4;
     if (this.renderer.xr.isPresenting) this.seatRig();
-    this.toast(lost ? 'Your crew dragged you home. Your gold is where you dropped it.' : 'Your crew dragged you home.', 'bad');
+    this.toast(lost ? 'Dragged home. Your gold is where you dropped it.' : 'Dragged home. Shake it off.', 'bad');
   }
 
   // ---- player actions -----------------------------------------------------
@@ -504,7 +658,8 @@ export class Game {
   }
   private grab(l: Loot) {
     if (this.held.length >= this.packSize) { this.toast('Hands full. Take it to the crusher.', 'info'); audio.play('deny'); return; }
-    l.take(); this.held.push(l);
+    l.take(); l.owner = ''; l.touched = this.time; this.held.push(l);
+    if (this.net.guest) this.net.emit('take', l.id);
     this.reachT = 0.45;
     audio.play('chime', 0.8);
     this.noise(this.pos, 4);
@@ -530,7 +685,7 @@ export class Game {
     const l = this.nearestLoot(this.pos, 2.5);
     if (l) { this.grab(l); return; }
     if (Math.hypot(this.pos.x - this.world.elevator.x, this.pos.z - this.world.elevator.z) < 2.6) {
-      if (this.banked >= this.quota) this.escape();
+      if (this.banked >= this.quota) { if (this.net.guest) this.net.emit('lift'); else this.escape(); }
       else { audio.play('deny'); this.toast(`The elevator needs ${(this.quota - this.banked).toLocaleString()} more gold.`, 'info'); }
       return;
     }
@@ -542,22 +697,32 @@ export class Game {
     const lv = this.save.up.chest;
     this.beatT = 0.95; this.beatCd = 26 - lv * 5;
     audio.play('beat');
-    let n = 0;
-    for (const m of this.monsters) if (Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z) < 7.5 && this.world.sees(this.pos, m.pos)) { m.stun(3 + lv); n++; }
-    this.noise(this.pos, 28);
+    if (this.net.guest) this.net.emit('beat');
+    const n = this.shock(this.pos);
     this.toast(n ? 'Stunned it. Move.' : 'Everything down here heard that.', n ? 'good' : 'bad');
+  }
+  private shock(at: THREE.Vector3) {
+    let n = 0;
+    for (const m of this.monsters) if (Math.hypot(m.pos.x - at.x, m.pos.z - at.z) < 7.5 && this.world.sees(at, m.pos)) { if (!this.net.guest) m.stun(3 + this.save.up.chest); n++; }
+    this.noise(at, 28);
+    return n;
   }
   throwCan(from?: THREE.Vector3, v?: THREE.Vector3) {
     if (this.phase !== 'play' || this.scare || this.mode === 'monster') return;
     if (this.cans <= 0) { audio.play('deny'); this.toast('No cans left tonight.', 'info'); return; }
     this.cans--;
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.19, 14), new THREE.MeshStandardMaterial({ color: 0xc42a1c, roughness: 0.3, metalness: 0.5 }));
     this.camera.getWorldDirection(this.v2);
-    mesh.position.copy(from ?? this.v1.copy(this.pos).addScaledVector(this.v2, 0.5));
-    this.scene.add(mesh);
-    this.thrown.push({ mesh, v: v?.clone() ?? this.v2.clone().multiplyScalar(12).add(new THREE.Vector3(0, 2.6, 0)), life: 9, landed: false });
+    const at = from?.clone() ?? this.pos.clone().addScaledVector(this.v2, 0.5), vel = v?.clone() ?? this.v2.clone().multiplyScalar(12).add(new THREE.Vector3(0, 2.6, 0));
+    this.addCan(at, vel);
+    this.net.emit('can', ...[...at.toArray(), ...vel.toArray()].map(k => Math.round(k * 100) / 100));
     this.reachT = 0.35;
     audio.play('throw');
+  }
+  private addCan(at: THREE.Vector3, v: THREE.Vector3) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.19, 14), new THREE.MeshStandardMaterial({ color: 0xc42a1c, roughness: 0.3, metalness: 0.5 }));
+    mesh.position.copy(at);
+    this.scene.add(mesh);
+    this.thrown.push({ mesh, v, life: 9, landed: false });
   }
   toggleLight() { this.lightOn = !this.lightOn; audio.play('click'); }
   toggleCrouch() { this.touchCrouch = !this.touchCrouch; }
@@ -585,7 +750,8 @@ export class Game {
     this.toastT -= dt;
     if (xr) this.readXr(dt);
     if (this.phase === 'title' || this.phase === 'shop' || this.phase === 'over') this.idleScene(dt, xr);
-    if (this.phase === 'play') this.play(dt, xr);
+    if (this.net.active) this.netFrame(dt);
+    if (this.live) this.play(dt, xr);
     this.lights(dt);
     this.drawHands(dt, xr);
     if (xr) this.drawPanels(); else this.panel.mesh.visible = this.wrist.mesh.visible = false;
@@ -597,12 +763,18 @@ export class Game {
     this.world.drums.forEach((d, i) => { d.rotation.x += dt * (i ? -1 : 1); });
     if (this.phase !== 'title' || !this.poser || !this.computer) return;
     this.poser.lookYaw = Math.sin(this.time * 0.5) * 0.25;
-    this.poser.pose = this.time % 15 > 13.4 ? 'beat' : 'walk';
+    this.poser.pose = this.time % 11 > 9.4 ? 'beat' : 'walk';
     this.poser.update(dt, 0);
     this.computer.update(dt);
     const near = Math.hypot(this.pos.x + 4, this.pos.z + 3.4) < 1.9;
     this.prompt = near && !this.atComputer ? 'Use the computer' : '';
     if (xr) { this.moveXr(dt); this.computer.poke(this.xrHands.map(h => h.stuck)); return; }
+    if (this.menu) {
+      const tall = this.camera.aspect < 1, s = Math.sin(this.time * 0.3) * 0.08;
+      this.camera.position.set(tall ? 0.95 + s : -0.15 + s, 1.12, tall ? 2.0 : 1.35);
+      this.camera.rotation.set(tall ? -0.42 : -0.03, tall ? 0 : 0.06, 0);
+      return;
+    }
     if (!this.atComputer) { this.moveDesktop(dt); return; }
     // Frame the whole keyboard, whatever shape the screen is.
     const half = Math.tan(this.camera.fov * Math.PI / 360), d = Math.max(0.8 / (half * this.camera.aspect), 0.78 / half);
@@ -614,35 +786,51 @@ export class Game {
   private play(dt: number, xr: boolean) {
     this.left -= dt; this.grace -= dt; this.beatCd -= dt; this.hurt = Math.max(0, this.hurt - dt * 0.7);
     if (this.left < 60 && this.warned === 0) { this.warned = 1; audio.play('alarm', 0.6); this.toast('One minute until the alarm.', 'bad'); }
-    if (this.left <= 0 && !this.blackout) {
+    if (this.left <= 0 && !this.blackout && !this.net.guest) {
       if (this.mode === 'monster') { this.finish(false, `Time ran out. You caught ${this.catches} of 5.`); return; }
       this.blackout = true; audio.play('alarm');
       this.toast('Alarm! Nowhere is safe now, not even home.', 'bad');
     }
     if (this.scare) {
       this.scareStep(dt, xr);
-      return;
-    }
-    if (xr) this.moveXr(dt); else this.moveDesktop(dt);
-    this.hidden = this.crouching && this.world.hiddenAt(this.pos);
+      if (!this.net.active || !this.live) return; // friends keep playing while one of you gets grabbed
+    } else if (xr) this.moveXr(dt); else this.moveDesktop(dt);
+    this.hidden = !this.scare && this.crouching && this.world.hiddenAt(this.pos);
 
     const mic = audio.micLevel();
     if (mic > 0.12) { this.noiseLevel = Math.max(this.noiseLevel, mic); this.noise(this.pos, 5 + mic * 17); }
     this.noiseLevel = Math.max(0, this.noiseLevel - dt * 1.3);
 
-    for (const m of this.monsters) { m.update(dt); if (this.phase !== 'play') return; if (this.scare) break; }
+    if (this.net.guest) {
+      this.monsters.forEach((m, i) => { if (m !== this.scare?.m && m.net.set) m.follow(dt, this.hostStates[i]); });
+      this.mates.forEach((m, i) => { const h = this.hostMates[i]; if (h) m.follow(dt, h[3] > 0, h[3] > 1); });
+    } else for (const m of this.monsters) {
+      if (m === this.scare?.m) continue;
+      m.update(dt);
+      if (!this.live) return;
+      if (this.scare && !this.net.active) break;
+    }
+    for (const q of [...this.pending]) if ((q.t -= dt) <= 0) {
+      this.pending.splice(this.pending.indexOf(q), 1);
+      q.m.scatter(6);
+      this.save.lives--;
+      const text = `${q.f.name} got grabbed. ${this.save.lives} lives left.`;
+      this.toast(text, 'bad'); this.net.emit('say', '*', text);
+      if (this.save.lives <= 0) { this.finish(false, `${MONSTER_NAMES[q.m.kind]} got your crew on night ${this.night}.`); return; }
+    }
     const threats = this.mode === 'monster' ? [this.pos] : this.monsters.map(m => m.pos);
-    for (const m of this.mates) { m.update(dt, threats); if (this.phase !== 'play') return; }
-    if (this.mode === 'heist') for (const m of this.mates) if (m.down <= 0 && !this.world.inHub(m.pos) && this.monsters.some(k => k.state !== 'stun' && k.kind !== 'statue' && k.pos.distanceTo(m.pos) < 1.3)) {
+    if (!this.net.guest) for (const m of this.mates) { m.update(dt, threats); if (!this.live) return; }
+    if (this.mode === 'heist' && !this.net.guest) for (const m of this.mates) if (m.down <= 0 && !this.world.inHub(m.pos) && this.monsters.some(k => k.state !== 'stun' && k.kind !== 'statue' && k.pos.distanceTo(m.pos) < 1.3)) {
       m.knock(); this.toast(`${m.name} got grabbed. They'll wake up at home.`, 'bad');
     }
 
     // Drop everything into the crusher by walking up to it.
     if (this.held.length && Math.hypot(this.pos.x - this.world.crusher.x, this.pos.z - this.world.crusher.z) < 1.9) {
       const v = this.held.reduce((a, l) => a + l.value, 0);
+      if (this.net.guest) { this.net.emit('bank', this.held.map(l => l.id)); this.sfxAt('bank', this.world.crusher, 0.9, 60); }
+      else this.bank(v);
       this.held = []; this.reachT = 0.5;
       this.toast(`Crushed ${v.toLocaleString()} gold`, 'good');
-      this.bank(v);
     }
     this.world.drums.forEach((d, i) => { d.rotation.x += dt * (i ? -2 : 2); });
 
@@ -675,6 +863,140 @@ export class Game {
       if (l) this.prompt = this.held.length >= this.packSize ? 'Hands full' : `Grab the ${l.name}`;
       else if (Math.hypot(this.pos.x - this.world.elevator.x, this.pos.z - this.world.elevator.z) < 2.6) this.prompt = this.banked >= this.quota ? 'Ride the elevator out' : `Elevator needs ${(this.quota - this.banked).toLocaleString()} more gold`;
     } else if (this.mates.some(m => m.down <= 0 && Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z) < 2.6)) this.prompt = 'Grab';
+  }
+
+  // ---- co-op --------------------------------------------------------------
+  get myName() { return cleanName(me.name) || 'Ape'; }
+  async hostGame() { audio.start(); if (await this.net.hostGame()) { this.round = 0; this.enterLobby(); } this.push(); }
+  async joinGame(code: string) { audio.start(); if (await this.net.joinGame(code)) { this.round = 0; this.enterLobby(); } this.push(); }
+  private enterLobby() { this.dropFriends(); this.hostGone = 0; this.sendT = 0; this.showTitle(false); }
+  private dropFriends() { for (const f of this.friends.values()) f.remove(); this.friends.clear(); this.preyList = [this.self]; }
+
+  private netFrame(dt: number) {
+    const here = this.net.others();
+    for (const p of here) {
+      let f = this.friends.get(p.peer);
+      if (!f) { this.friends.set(p.peer, f = new Friend(this, p.peer)); this.net.fresh(p); audio.play('chime', 0.5); }
+      const s = p.presence, a = s.p as Json[], c = (Array.isArray(s.c) ? s.c : []) as Json[], b = num(s.f, 0, 255), nz = (Array.isArray(s.z) ? s.z : []) as Json[];
+      f.gap = 0;
+      f.dress(cleanName(s.n) || 'Ape', Math.floor(num(c[0], 0, 0xffffff, 0x555555)), c[1] === 1);
+      f.round = num(s.r, 0, 1e6);
+      f.to.set(num(a[0], -60, 60), num(a[1], 0.3, HEIGHT), num(a[2], -60, 60));
+      f.toYaw = num(a[3], -1e4, 1e4); f.pitch = num(a[4], -1.5, 1.5);
+      f.crouching = !!(b & 1); f.hidden = !!(b & 2); f.lightOn = !!(b & 4); f.open = !!(b & 8); f.beating = !!(b & 16); f.carrying = !!(b & 32);
+      f.noiseLevel = num(nz[0], 0, 1);
+      if (this.net.host && this.live && nz[1] && f.round === this.round) this.noise(f.pos, num(nz[1], 0, 28));
+      for (const e of this.net.fresh(p)) this.onEvent(f, e[1], e.slice(2) as Json[]);
+      if (!this.net.active) return;
+    }
+    for (const [id, f] of this.friends) {
+      if (here.some(p => p.peer === id)) { f.update(dt); continue; }
+      if ((f.gap += dt) < 3) continue; // ride out short reconnects
+      f.remove(); this.friends.delete(id);
+      if (this.net.host) for (const l of this.loot) if (l.owner === id) l.release(f.pos);
+      this.toast(`${f.name} left`, 'info');
+    }
+    this.preyList = [this.self, ...this.friends.values()];
+    if (this.net.guest) {
+      const h = here.find(p => p.peer === this.net.hostPeer)?.presence.h;
+      if (h && typeof h === 'object' && !Array.isArray(h)) { this.hostGone = 0; this.followHost(h); }
+      else if ((this.hostGone += dt) > 5) { this.net.leave(); this.dropFriends(); this.showTitle(); this.net.error = 'The host left the game.'; this.push(); return; }
+    }
+    if ((this.sendT -= dt) <= 0) { this.sendT = 0.08; this.sendState(); }
+  }
+
+  private sendState() {
+    const r = (v: number) => Math.round(v * 100) / 100;
+    const flags = (this.crouching ? 1 : 0) | (this.hidden ? 2 : 0) | (this.lightOn ? 4 : 0) | (this.live && this.grace <= 0 && !this.scare ? 8 : 0) | (this.beatT > 0 ? 16 : 0) | (this.held.length ? 32 : 0);
+    const out: Record<string, Json> = {
+      p: [r(this.pos.x), r(this.pos.y), r(this.pos.z), r(this.yaw), r(this.pitch)], f: flags, r: this.roundTag, n: this.myName,
+      c: [myFur.hex, myFur.rainbow ? 1 : 0], z: [r(this.noiseLevel), Math.round(this.noiseOut)],
+    };
+    this.noiseOut = 0;
+    if (this.net.host) {
+      const u = this.save.up;
+      out.h = {
+        ph: this.phase === 'pause' ? 'play' : this.phase, r: this.round, s: this.seed, t: r(this.left), b: this.banked, q: this.quota, a: this.blackout ? 1 : 0, w: this.reason,
+        sv: [this.save.night, this.save.gold, this.save.lives, u.pack, u.speed, u.quiet, u.chest, u.can],
+        m: this.monsters.map(m => [r(m.pos.x), r(m.pos.z), r(m.yaw), m.stateIndex]),
+        k: this.mates.map(m => [r(m.pos.x), r(m.pos.z), r(m.yaw), m.down > 0 ? 0 : m.carrying ? 2 : 1]),
+        l: this.loot.map(l => l.gone ? '1' : '0').join(''), d: this.loot.filter(l => l.moved && !l.gone).map(l => [l.id, r(l.pos.x), r(l.pos.z)]),
+      };
+      this.net.advertise(this.myName, this.friends.size + 1);
+    }
+    this.net.send(out);
+  }
+
+  /** One-off actions from friends. Hosts check them against their own copy of the gold. */
+  private onEvent(f: Friend, type: string, a: Json[]) {
+    const host = this.net.host, same = f.round === this.round && this.live;
+    const mine = (v: Json) => this.loot.filter(l => l.owner === f.peer && Array.isArray(v) && v.includes(l.id));
+    if (type === 'can' && same) {
+      const n = a.map(v => num(v, -60, 60));
+      if (n.length === 6) { this.addCan(new THREE.Vector3(n[0], n[1], n[2]), new THREE.Vector3(n[3], n[4], n[5]).clampLength(0, 16)); this.sfxAt('throw', f.pos, 0.7, 15); }
+    } else if (type === 'beat') { this.sfxAt('beat', f.pos, 1, 40); if (host && same) this.shock(f.pos); }
+    else if (host && type === 'take' && same) {
+      const l = this.loot[num(a[0], 0, 999, -1)];
+      if (!l) return;
+      if (l.gone || Math.hypot(l.pos.x - f.to.x, l.pos.z - f.to.z) > 5) this.net.emit('deny', f.peer, l.id);
+      else { l.take(); l.owner = f.peer; }
+    } else if (host && type === 'bank' && same) {
+      const got = mine(a[0]);
+      for (const l of got) l.owner = '';
+      if (got.length) this.bank(got.reduce((t, l) => t + l.value, 0), f.name);
+    } else if (host && type === 'drop') for (const l of mine(a[0])) l.release(new THREE.Vector3(num(a[1], -60, 60), 0, num(a[2], -60, 60)));
+    else if (host && type === 'buy' && this.phase === 'shop') { if (UPGRADES.some(u => u.id === a[0])) this.buy(a[0] as UpgradeId); }
+    else if (host && type === 'lift' && same && this.banked >= this.quota) this.escape();
+    else if (f.peer === this.net.hostPeer) {
+      const toMe = a[0] === '*' || this.isMe(a[0]);
+      if (type === 'say' && toMe) this.toast(String(a[1]).slice(0, 90), 'bad');
+      else if (type === 'deny' && toMe) { const l = this.loot[num(a[1], 0, 999, -1)]; if (l && this.held.includes(l)) { this.held.splice(this.held.indexOf(l), 1); this.toast('Someone beat you to it.', 'info'); } }
+      else if (type === 'caught' && toMe && this.live && !this.scare) { const m = this.monsters[num(a[1], 0, 20)]; if (m) this.caught(m); }
+    }
+  }
+  private isMe(v: Json) { return v === this.net.myPeer; }
+
+  /** Match the host's phase, clock, monsters and gold. */
+  private followHost(h: { [k: string]: Json }) {
+    const list = (v: Json) => (Array.isArray(v) ? v : []) as Json[][], sv = (Array.isArray(h.sv) ? h.sv : []) as Json[], round = num(h.r, 0, 1e6);
+    const n = (i: number, hi: number) => Math.floor(num(sv[i], 0, hi));
+    if (h.ph !== 'title') this.save = { night: Math.max(1, n(0, 999)), gold: n(1, 1e7), lives: n(2, 9), up: { pack: n(3, 3), speed: n(4, 3), quiet: n(5, 3), chest: n(6, 3), can: n(7, 3), heart: 0 } };
+    if (h.ph === 'play') {
+      if (round !== this.round || !this.live) {
+        if (round === this.round && this.phase !== 'title') return;
+        this.mode = 'heist';
+        this.beginNight(num(h.s, 0, 2 ** 32), round);
+      }
+      const t = num(h.t, -1e4, 999);
+      if (Math.abs(t - this.left) > 0.6) this.left = t;
+      this.quota = num(h.q, 0, 1e6);
+      const b = num(h.b, 0, 1e6);
+      if (b > this.banked) {
+        this.sfxAt('bank', this.world.crusher, 0.7, 60);
+        if (this.banked < this.quota && b >= this.quota) { (this.world.elevatorLight.material as THREE.MeshBasicMaterial).color.set(0x38ff86); this.toast('Quota met. Get to the elevator, or stay for more gold.', 'good'); }
+      }
+      this.banked = b;
+      if (h.a === 1 && !this.blackout) { this.blackout = true; audio.play('alarm'); this.toast('Alarm! Nowhere is safe now, not even home.', 'bad'); }
+      const put = (w: Monster | Mate, v: Json[]) => { w.net.x = num(v[0], -60, 60); w.net.z = num(v[1], -60, 60); w.net.yaw = num(v[2], -1e4, 1e4); w.net.set = true; };
+      list(h.m).forEach((v, i) => { if (this.monsters[i] && Array.isArray(v)) { put(this.monsters[i], v); this.hostStates[i] = num(v[3], 0, 3); } });
+      const crew = [LOOKS.tank, LOOKS.kibo];
+      this.hostMates = list(h.k).slice(0, 2).filter(Array.isArray).map(v => v.map(q => num(q, -1e4, 1e4)));
+      this.hostMates.forEach((v, i) => { this.mates[i] ??= new Mate(this, crew[i], ['Tank', 'Kibo'][i], i); put(this.mates[i], v); });
+      const gone = typeof h.l === 'string' ? h.l : '';
+      for (const l of this.loot) {
+        if (this.held.includes(l) || this.time - l.touched < 1.2 || l.id >= gone.length) continue;
+        if (gone[l.id] === '1') { if (!l.gone) l.take(); continue; }
+        const at = list(h.d).find(v => Array.isArray(v) && v[0] === l.id);
+        if (at) { if (l.gone || Math.hypot(l.pos.x - num(at[1], -60, 60), l.pos.z - num(at[2], -60, 60)) > 0.1) l.release(new THREE.Vector3(num(at[1], -60, 60), 0, num(at[2], -60, 60))); }
+        else if (l.gone) l.putBack();
+      }
+    } else if (h.ph === 'shop' && this.phase !== 'shop' && this.phase !== 'title') {
+      this.banked = num(h.b, 0, 1e6); this.held = []; this.scare = null; this.hurt = 0;
+      this.phase = 'shop'; this.unlock(); audio.play('win'); audio.setDread(0);
+    } else if (h.ph === 'over' && this.phase !== 'over' && this.phase !== 'title') {
+      this.held = []; this.scare = null;
+      this.finish(false, String(h.w ?? '').slice(0, 90));
+    } else if (h.ph === 'title' && this.phase !== 'title') this.showTitle(false);
   }
 
   private scareStep(dt: number, xr: boolean) {
@@ -805,7 +1127,7 @@ export class Game {
   /** First-person arms: knuckles swing with your stride, reach on a grab, thump on a chest beat. */
   private drawHands(dt: number, xr: boolean) {
     this.reachT -= dt; this.beatT -= dt;
-    this.armRoot.visible = xr || (this.phase === 'play' && !this.scare) || this.phase === 'pause' || (this.phase === 'title' && !this.atComputer);
+    this.armRoot.visible = xr || (this.phase === 'play' && !this.scare) || this.phase === 'pause' || (this.phase === 'title' && !this.atComputer && !this.menu);
     if (!this.armRoot.visible) return;
     if (xr) {
       this.armRoot.position.set(0, 0, 0); this.armRoot.quaternion.identity();
@@ -979,7 +1301,7 @@ export class Game {
         { label: `Start night ${this.night}`, run: () => this.nextNight() },
         ...UPGRADES.map(u => ({ label: `${u.name}  ${this.save.up[u.id] >= u.max ? 'maxed' : this.price(u.id)}`, run: () => { this.buy(u.id); } })),
       ];
-      case 'pause': return [{ label: 'Keep going', run: () => this.resume() }, { label: 'Quit to title', run: () => { this.showTitle(); } }];
+      case 'pause': return [{ label: 'Keep going', run: () => this.resume() }, { label: 'Quit to menu', run: () => this.quit() }];
       case 'over': return [{ label: 'Go again', run: () => this.start(this.mode) }, { label: 'Title', run: () => { this.showTitle(); } }];
       default: return [];
     }
@@ -1047,6 +1369,10 @@ export class Game {
       prompt: (this.phase === 'play' || this.phase === 'title') && !this.scare ? this.prompt : '', danger: this.danger, hidden: this.hidden, blackout: this.blackout,
       crouch: this.crouching, light: this.lightOn, up: { ...this.save.up }, catches: this.catches, won: this.won, reason: this.reason, hurt: this.hurt,
       canContinue: s && s.night > 1 ? s.night : 0, vr: this.renderer.xr.isPresenting,
+      menu: this.menu, net: {
+        status: this.net.status, busy: this.net.busy, error: this.net.error, code: this.net.code, host: this.net.host,
+        players: this.net.active ? [`${this.myName} (you)`, ...[...this.friends.values()].map(f => f.name)] : [], games: this.phase === 'title' && this.menu ? this.net.games() : [],
+      },
       newThreat: n === 2 ? 'redeye' : n === 3 ? 'statue' : '',
     });
   }

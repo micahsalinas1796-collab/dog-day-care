@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Gorilla, LOOKS } from './gorilla';
 import type { Look } from './gorilla';
 import type { Game } from './game';
-import type { Loot } from './game';
+import type { Loot, Prey } from './game';
 
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -56,6 +56,16 @@ export class Walker {
     this.ape.root.rotation.y = this.yaw;
     return step;
   }
+  /** Where the host says this ape is, when somebody else runs the world. */
+  readonly net = { x: 0, z: 0, yaw: 0, set: false };
+  protected glide(dt: number) {
+    const n = this.net, d = Math.hypot(n.x - this.pos.x, n.z - this.pos.z), k = d > 6 ? 1 : Math.min(1, dt * 9), ox = this.pos.x, oz = this.pos.z;
+    this.pos.x += (n.x - ox) * k; this.pos.z += (n.z - oz) * k;
+    const s = Math.min(8, Math.hypot(this.pos.x - ox, this.pos.z - oz) / dt);
+    this.vel.set(k === 1 || s < 0.08 ? 0 : s, 0, 0);
+    this.face(n.yaw, dt, 10);
+    return this.animate(dt);
+  }
   place(p: THREE.Vector3) { this.pos.copy(p); this.vel.set(0, 0, 0); this.route = []; this.routeAge = 9; }
 }
 
@@ -69,9 +79,11 @@ export class Monster extends Walker {
   private growl = 2 + Math.random() * 5;
   private lost = 0;
   private alertGap = 0;
+  private prey: Prey;
 
   constructor(g: Game, readonly kind: MonsterKind) {
     super(g, LOOKS[kind], 0.75);
+    this.prey = g.preys()[0];
     this.place(g.world.randomSpot(24, Math.random));
     this.newRoam();
   }
@@ -79,9 +91,10 @@ export class Monster extends Walker {
     this.state = 'roam';
     // Wander toward the player's side of the map half the time, so nobody is ever fully alone.
     let best = this.g.world.randomSpot(9, Math.random);
+    const all = this.g.preys(), who = all[Math.floor(Math.random() * all.length)].pos;
     if (Math.random() < 0.5) for (let i = 0; i < 6; i++) {
       const p = this.g.world.randomSpot(9, Math.random);
-      if (Math.abs(flat(p, this.g.pos) - 10) < Math.abs(flat(best, this.g.pos) - 10)) best = p;
+      if (Math.abs(flat(p, who) - 10) < Math.abs(flat(best, who) - 10)) best = p;
     }
     this.target.copy(best);
   }
@@ -98,9 +111,14 @@ export class Monster extends Walker {
   scatter(t: number) { this.place(this.g.world.randomSpot(20, Math.random)); this.state = 'stun'; this.timer = t; }
 
   update(dt: number) {
-    const g = this.g, p = g.pos, dark = g.blackout, boost = (dark ? 1.18 : 1) * (g.night === 1 ? 0.88 : 1) * (1 + Math.min(g.night - 1, 8) * 0.02);
+    const g = this.g, all = g.preys();
+    if (this.state !== 'chase' || !this.prey.vulnerable || !all.includes(this.prey)) {
+      const open = all.filter(q => q.vulnerable);
+      this.prey = (open.length ? open : all).reduce((a, b) => flat(a.pos, this.pos) <= flat(b.pos, this.pos) ? a : b);
+    }
+    const prey = this.prey, p = prey.pos, dark = g.blackout, boost = (dark ? 1.18 : 1) * (g.night === 1 ? 0.88 : 1) * (1 + Math.min(g.night - 1, 8) * 0.02);
     const d = Math.hypot(flat(p, this.pos), Math.max(0, p.y - 1.9) * 1.6);
-    const reachable = g.vulnerable();
+    const reachable = prey.vulnerable;
     this.timer -= dt; this.alertGap -= dt;
     this.ape.pose = 'walk';
     let frozen = false;
@@ -110,7 +128,7 @@ export class Monster extends Walker {
       this.ape.lookYaw = Math.sin(g.time * 9) * 0.5;
       if (this.timer <= 0) { this.ape.lookYaw = 0; this.newRoam(); }
     } else if (this.kind === 'statue') {
-      frozen = g.canSee(this.pos, 1.3);
+      frozen = all.some(q => q.sees(this.pos, 1.3));
       if (frozen) this.vel.set(0, 0, 0);
       else if (reachable) {
         const near = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 34;
@@ -128,34 +146,44 @@ export class Monster extends Walker {
         if (r === null) this.newRoam();
         else if (r) { this.yaw += Math.sin(g.time * 2.4) * dt * 2.6; if (this.timer <= 0) this.newRoam(); }
         else this.timer = Math.max(this.timer, 2.5);
-        if (this.kind === 'echo' && d < 3 && g.noiseLevel > 0.2) this.ape.pose = 'grab';
+        if (this.kind === 'echo' && d < 3 && prey.noiseLevel > 0.2) this.ape.pose = 'grab';
       } else this.wander(dt, 1.9 * boost, dark);
     }
 
     // Echo only grabs what it bumps into or can hear; the others grab on contact.
-    const reach = this.kind === 'echo' ? (g.noiseLevel > 0.2 ? 2.0 : 1.15) : 1.75;
-    if (!frozen && this.state !== 'stun' && reachable && d < reach && g.world.sees(this.pos, p)) g.caught(this);
+    const reach = this.kind === 'echo' ? (prey.noiseLevel > 0.2 ? 2.0 : 1.15) : 1.75;
+    if (!frozen && this.state !== 'stun' && reachable && d < reach && g.world.sees(this.pos, p)) g.caught(this, prey);
     if (!frozen || this.state === 'stun') {
       if (this.animate(dt)) g.sfxAt(this.kind === 'statue' ? 'stone' : 'step', this.pos, this.kind === 'statue' ? 0.8 : 1, 17);
     }
     this.growl -= dt;
     if (this.growl < 0 && this.kind !== 'statue') { this.growl = 4 + Math.random() * 7; g.sfxAt('growl', this.pos, 0.6, 18); }
   }
+  /** Guests only draw the monster; the host decides what it does. */
+  follow(dt: number, state: number) {
+    this.state = (['roam', 'search', 'chase', 'stun'] as const)[state] ?? 'roam';
+    this.ape.lookYaw = this.state === 'stun' ? Math.sin(this.g.time * 9) * 0.5 : 0;
+    this.ape.pose = this.state === 'chase' && flat(this.pos, this.g.pos) < 3 ? 'grab' : 'walk';
+    if (this.kind === 'statue' && this.state !== 'stun' && Math.hypot(this.net.x - this.pos.x, this.net.z - this.pos.z) < 0.03) return;
+    if (this.glide(dt)) this.g.sfxAt(this.kind === 'statue' ? 'stone' : 'step', this.pos, 0.9, 17);
+    if ((this.growl -= dt) < 0 && this.kind !== 'statue') { this.growl = 4 + Math.random() * 7; this.g.sfxAt('growl', this.pos, 0.6, 18); }
+  }
+  get stateIndex() { return ['roam', 'search', 'chase', 'stun'].indexOf(this.state); }
   private wander(dt: number, speed: number, dark: boolean) {
     if (this.go(this.target, speed, dt, !dark) !== false) this.newRoam();
   }
   private look(dt: number, d: number, reachable: boolean) {
-    const g = this.g, p = g.pos;
+    const g = this.g, prey = this.prey, p = prey.pos;
     const bearing = Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.yaw;
     const inFront = Math.cos(bearing) > 0.35 || d < 2.2;
-    const range = (g.crouching ? 6 : 11) + (g.lightOn ? 4 : 0);
-    const seen = reachable && !g.hidden && inFront && d < range && g.world.sees(this.pos, p);
+    const range = (prey.crouching ? 6 : 11) + (prey.lightOn ? 4 : 0);
+    const seen = reachable && !prey.hidden && inFront && d < range && g.world.sees(this.pos, p);
     if (seen) {
-      if (this.state !== 'chase') { g.sfxAt('roar', this.pos, 1, 40); g.toast('Red-Eye sees you. Run, then hide under a desk.', 'bad'); }
+      if (this.state !== 'chase') { g.sfxAt('roar', this.pos, 1, 40); g.tell(prey, 'Red-Eye sees you. Run, then hide under a desk.'); }
       this.state = 'chase'; this.lost = 0; this.target.copy(p);
     } else if (this.state === 'chase') {
       this.lost += dt;
-      if (this.lost > 2.6 || (g.hidden && d > 2.5)) { this.state = 'search'; this.timer = 4; this.target.set(p.x + (Math.random() - 0.5) * 6, 0, p.z + (Math.random() - 0.5) * 6); if (g.world.isSolid(g.world.cx(this.target.x), g.world.cx(this.target.z))) this.target.set(this.pos.x, 0, this.pos.z); }
+      if (this.lost > 2.6 || (prey.hidden && d > 2.5)) { this.state = 'search'; this.timer = 4; this.target.set(p.x + (Math.random() - 0.5) * 6, 0, p.z + (Math.random() - 0.5) * 6); if (g.world.isSolid(g.world.cx(this.target.x), g.world.cx(this.target.z))) this.target.set(this.pos.x, 0, this.pos.z); }
     }
   }
 }
@@ -169,9 +197,14 @@ export class Mate extends Walker {
   private want: Loot | null = null;
   private away = new THREE.Vector3();
 
-  constructor(g: Game, look: Look, readonly name: string, i: number) {
+  constructor(g: Game, look: Look, readonly name: string, readonly index: number) {
     super(g, look, 0.5);
-    this.place(new THREE.Vector3((i % 2 ? 1 : -1) * (2 + Math.floor(i / 2) * 1.5), 0, -1.5 + Math.floor(i / 2) * 1.6));
+    this.place(new THREE.Vector3((index % 2 ? 1 : -1) * (2 + Math.floor(index / 2) * 1.5), 0, -1.5 + Math.floor(index / 2) * 1.6));
+  }
+  follow(dt: number, shown: boolean, carry: boolean) {
+    this.ape.root.visible = shown;
+    this.ape.pose = carry ? 'carry' : 'walk';
+    if (this.glide(dt)) this.g.sfxAt('step', this.pos, 0.35, 12);
   }
   knock() {
     if (this.down > 0) return;

@@ -19,5 +19,7 @@ VR (WebXR) and the optional microphone need the page to be served over HTTPS.
 - `src/game/actors.ts`: monsters and crew
 - `src/game/gorilla.ts`: sculpts and animates the gorillas in code
 - `src/game/world.ts`: map generation, collision, pathfinding
+- `src/game/net.ts`: live co-op over the Claude artifact `room` capability (host-run world, up to 6 players)
+- `src/game/computer.ts`: lobby computer, fur colour and codes
 - `src/audio/audio.ts`: all sound, synthesised; microphone loudness
 - `src/App.tsx`: menus and on-screen display
