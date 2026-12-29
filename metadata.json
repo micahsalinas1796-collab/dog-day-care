@@ -1,6 +1,6 @@
 {
-  "name": "Silverback: Lights Out",
-  "description": "A gorilla horror heist for VR, computer and phone. Steal the gold, stay quiet, get out before the lights do.",
+  "name": "Willa",
+  "description": "A gorilla horror heist for VR, computer and phone. Steal the gold, stay quiet.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

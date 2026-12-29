@@ -1,4 +1,4 @@
-# Silverback: Lights Out
+# Willa
 
 A gorilla horror heist that runs in the browser: VR headset, computer or phone. Every character is a gorilla.
 
@@ -9,7 +9,7 @@ Find gold in a dark bunker, carry it to the crusher, hit the quota and ride the 
     bun install
     bun run dev            # http://localhost:3000
     bun run build          # normal build in dist/
-    bun run build:single   # one HTML file in dist/single/silverback.html
+    bun run build:single   # one HTML file in dist/single/willa.html
 
 VR (WebXR) and the optional microphone need the page to be served over HTTPS.
 

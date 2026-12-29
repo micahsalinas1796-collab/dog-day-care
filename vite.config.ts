@@ -9,7 +9,7 @@ export default defineConfig(({mode}) => {
     build: {assetsInlineLimit: mode === 'single' ? 1e6 : 4096, chunkSizeWarningLimit: 1200, outDir: mode === 'single' ? 'dist/single' : 'dist'},
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

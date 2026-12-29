@@ -81,47 +81,54 @@ let parts: ReturnType<typeof sculptAll> | null = null;
 const getParts = () => (parts ??= sculptAll());
 function sculptAll() {
   const face = (maw: boolean): Blob[] => [
-    { a: [0, 0.16, 0.06], r: [0.17, 0.17, 0.2] },
-    { a: [0, 0.27, -0.03], r: [0.095, 0.13, 0.17] },
-    { a: [0, 0.235, 0.12], r: [0.13, 0.07, 0.1] },
-    { a: [0, 0.0, -0.06], r: [0.21, 0.2, 0.18] },
+    { a: [0, 0.17, 0.02], r: [0.165, 0.165, 0.19] },
+    { a: [0, 0.29, -0.05], r: [0.075, 0.105, 0.15] },
+    { a: [0, 0.0, -0.1], r: [0.2, 0.22, 0.17] },
     ...both(s => [
-      { a: [s * 0.15, 0.05, 0.1], r: [0.07, 0.13, 0.1] },
-      { a: [s * 0.185, 0.17, 0.06], r: [0.028, 0.048, 0.034], paint: 1 },
-      { a: [s * 0.036, 0.075, 0.355], r: [0.042, 0.032, 0.034], paint: 1 },
-      { a: [s * 0.032, 0.07, 0.39], r: [0.016, 0.013, 0.012], paint: 3 },
+      { a: [s * 0.15, 0.04, 0.07], r: [0.055, 0.13, 0.1] },
+      { a: [s * 0.178, 0.16, 0.03], r: [0.024, 0.046, 0.034], paint: 1 },
+      { a: [s * 0.022, 0.198, 0.222], b: [s * 0.112, 0.2, 0.17], r: 0.031, r2: 0.028, paint: 1 },
+      { a: [s * 0.1, 0.075, 0.18], r: [0.04, 0.04, 0.04], paint: 1 },
+      { a: [s * 0.036, 0.048, 0.318], r: [0.034, 0.027, 0.028], paint: 1 },
+      { a: [s * 0.032, 0.043, 0.343], r: [0.017, 0.013, 0.014], paint: 3 },
     ]),
-    { a: [-0.09, 0.2, 0.225], b: [0.09, 0.2, 0.225], r: 0.036, paint: 1 },
-    { a: [0, 0.12, 0.2], r: [0.125, 0.12, 0.1], paint: 1 },
-    { a: [0, 0.03, 0.27], r: [0.12, 0.07, 0.1], paint: 1 },
-    maw
-      ? { a: [0, -0.16, 0.2], r: [0.11, 0.045, 0.13], paint: 1 }
-      : { a: [0, -0.045, 0.23], r: [0.112, 0.06, 0.115], paint: 1 },
-    maw
-      ? { a: [0, -0.06, 0.2], r: [0.1, 0.09, 0.1], paint: 3 }
-      : { a: [-0.07, -0.012, 0.348], b: [0.07, -0.012, 0.348], r: 0.008, paint: 3 },
+    { a: [0, 0.11, 0.135], r: [0.125, 0.115, 0.085], paint: 1 },
+    { a: [0, 0.165, 0.215], b: [0, 0.065, 0.3], r: 0.02, r2: 0.03, paint: 1 },
+    { a: [0, 0.0, 0.215], r: [0.115, 0.072, 0.115], paint: 1 },
+    ...(maw ? [
+      { a: [0, -0.17, 0.17], r: [0.105, 0.04, 0.125], paint: 1 },
+      { a: [0, -0.075, 0.18], r: [0.092, 0.085, 0.1], paint: 3 },
+    ] as Blob[] : [
+      { a: [0, -0.066, 0.2], r: [0.1, 0.045, 0.11], paint: 1 },
+      { a: [0, -0.036, 0.322], b: [-0.075, -0.05, 0.275], r: 0.007, paint: 3 },
+      { a: [0, -0.036, 0.322], b: [0.075, -0.05, 0.275], r: 0.007, paint: 3 },
+    ] as Blob[]),
   ];
   return {
     torso: sculpt([
-      { a: [0, 0, 0], r: [0.26, 0.24, 0.27] },
-      { a: [0, 0.1, 0.24], r: [0.34, 0.32, 0.36] },
-      { a: [0, 0.34, 0.46], r: [0.41, 0.35, 0.34] },
-      { a: [0, 0.56, 0.5], r: [0.25, 0.17, 0.22] },
-      { a: [0, 0.34, 0.12], r: [0.28, 0.19, 0.3], paint: 2 },
+      { a: [0, 0, 0], r: [0.23, 0.22, 0.24] },
+      { a: [0, 0.1, 0.2], r: [0.27, 0.24, 0.26] },
+      { a: [0, 0.34, 0.42], r: [0.37, 0.32, 0.31] },
+      { a: [0, 0.57, 0.44], r: [0.27, 0.16, 0.2] },
+      { a: [0, 0.35, 0.1], r: [0.27, 0.19, 0.28], paint: 2 },
       ...both(s => [
-        { a: [s * 0.38, 0.44, 0.54], r: [0.2, 0.2, 0.2] },
-        { a: [s * 0.15, 0.2, 0.72], r: [0.17, 0.15, 0.1], paint: 1 },
+        { a: [s * 0.25, 0.3, 0.34], r: [0.2, 0.25, 0.25] },
+        { a: [s * 0.43, 0.46, 0.52], r: [0.21, 0.21, 0.2] },
+        { a: [s * 0.135, 0.28, 0.635], r: [0.17, 0.125, 0.085], paint: 1 },
+        { a: [s * 0.07, 0.11, 0.5], r: [0.075, 0.06, 0.05], paint: 1 },
+        { a: [s * 0.07, -0.02, 0.43], r: [0.065, 0.05, 0.045], paint: 1 },
       ]),
-    ], 0.042, 0.12),
-    head: sculpt(face(false), 0.015, 0.06),
-    screamHead: sculpt(face(true), 0.015, 0.05),
+    ], 0.027, 0.09),
+    head: sculpt(face(false), 0.0125, 0.035),
+    screamHead: sculpt(face(true), 0.0125, 0.035),
     upper: sculpt([
-      { a: [0, 0, 0], b: [0, -UPPER, 0], r: 0.13, r2: 0.105 },
-      { a: [0, -0.18, 0.04], r: [0.13, 0.17, 0.12] },
+      { a: [0, 0, 0], b: [0, -UPPER, 0], r: 0.125, r2: 0.095 },
+      { a: [0, -0.2, 0.06], r: [0.115, 0.15, 0.1] },
+      { a: [0, -0.2, -0.06], r: [0.11, 0.17, 0.09] },
     ], 0.034),
     fore: sculpt([
       { a: [0, 0, 0], b: [0, -FORE, 0], r: 0.11, r2: 0.08 },
-      { a: [0, -0.17, -0.02], r: [0.135, 0.2, 0.13] },
+      { a: [0.02, -0.15, 0], r: [0.14, 0.19, 0.125] },
     ], 0.032),
     hand: sculpt([
       { a: [0, 0, 0], r: [0.08, 0.06, 0.07] },
@@ -139,84 +146,131 @@ function sculptAll() {
       { a: [0, -0.03, 0.09], r: [0.085, 0.042, 0.15], paint: 1 },
       ...[-0.05, 0, 0.05].map((x): Blob => ({ a: [x, -0.035, 0.18], b: [x, -0.04, 0.25], r: 0.026, paint: 1 })),
     ], 0.02, 0.03),
-    banana: sculpt([
-      { a: [-0.17, 0.09, 0], b: [-0.1, 0.015, 0], r: 0.022, r2: 0.045 },
-      { a: [-0.1, 0.015, 0], b: [0, -0.015, 0], r: 0.045, r2: 0.052 },
-      { a: [0, -0.015, 0], b: [0.1, 0.015, 0], r: 0.052, r2: 0.045 },
-      { a: [0.1, 0.015, 0], b: [0.18, 0.1, 0], r: 0.045, r2: 0.014 },
-    ], 0.014, 0.03),
   };
 }
 
 export const lootGeometry = {
-  banana: () => getParts().banana,
   idol: () => getParts().head,
 };
 
 export interface Look { fur: number; skin: number; silver: number; eyes: number | null; scream?: boolean; stone?: boolean; scale: number }
 export const LOOKS = {
-  player: { fur: 0x2b2a30, skin: 0x2c2524, silver: 0x7d868c, eyes: 0x9a6a2c, scale: 1 },
-  tank: { fur: 0x33241c, skin: 0x33251f, silver: 0x8d6840, eyes: 0x9a6a2c, scale: 1.08 },
-  kibo: { fur: 0x23303a, skin: 0x2b2b31, silver: 0x638b98, eyes: 0x9a6a2c, scale: 0.9 },
-  moss: { fur: 0x2f3324, skin: 0x302a22, silver: 0x868b60, eyes: 0x9a6a2c, scale: 0.96 },
-  echo: { fur: 0x77726a, skin: 0x6b433f, silver: 0x8f8a80, eyes: null, scream: true, scale: 1.35 },
-  redeye: { fur: 0x100d10, skin: 0x2a1413, silver: 0x4d1712, eyes: 0xff1a08, scream: true, scale: 1.42 },
-  statue: { fur: 0x3c423c, skin: 0x4d534b, silver: 0x3d6130, eyes: 0x9dffb0, stone: true, scale: 1.5 },
+  player: { fur: 0x3a3a3f, skin: 0x3b3331, silver: 0x3a3a3f, eyes: 0x8a4f1d, scale: 1 },
+  tank: { fur: 0x4a2f1f, skin: 0x3a2a24, silver: 0xa1764a, eyes: 0x8a4f1d, scale: 1.1 },
+  kibo: { fur: 0x2c5468, skin: 0x2f3034, silver: 0x86b9c9, eyes: 0x8a4f1d, scale: 0.92 },
+  moss: { fur: 0x4d5a2c, skin: 0x322d24, silver: 0xa6ad72, eyes: 0x8a4f1d, scale: 0.97 },
+  echo: { fur: 0xa9a193, skin: 0x8d5852, silver: 0xb9b2a4, eyes: null, scream: true, scale: 1.35 },
+  redeye: { fur: 0x17141a, skin: 0x3d1c1a, silver: 0x5c1a14, eyes: 0xff1a08, scream: true, scale: 1.42 },
+  statue: { fur: 0x7d8279, skin: 0x90958a, silver: 0x3d6130, eyes: 0x9dffb0, stone: true, scale: 1.5 },
 } satisfies Record<string, Look>;
 
-/** Fur shading: streaky strand noise plus a faint rim so dark apes still read against dark halls. */
-function skinMaterial(stone = false) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: stone ? 0.95 : 0.82 });
+const SHELLS = matchMedia('(pointer: coarse)').matches ? 7 : 16;
+/** Shared by every ape painted in the player's colour. */
+export const playerFx = { rainbow: { value: 0 }, time: { value: 0 } };
+
+/**
+ * Real fur: each body part is drawn many times in one call, every copy a little further out and
+ * keeping only the strands that are long enough to reach it.
+ */
+function skinMaterial(kind: 'fur' | 'stone' | 'player') {
+  const stone = kind === 'stone';
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: stone ? 0.95 : 0.72 });
   m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 paint;varying vec3 vObj;varying float vFur;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj=position;vFur=1.-paint.x-paint.z;');
+    s.uniforms.uRainbow = kind === 'player' ? playerFx.rainbow : { value: 0 };
+    s.uniforms.uTime = playerFx.time;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 paint;varying vec3 vObj;varying float vFur;varying float vLayer;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vObj=position;vFur=clamp(1.-paint.x-paint.z,0.,1.);vLayer=float(gl_InstanceID)/${SHELLS.toFixed(1)};
+      transformed+=(normal*.034+vec3(0.,-.022,-.008)*vLayer)*vLayer*smoothstep(.3,.9,vFur);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vObj;varying float vFur;
+      varying vec3 vObj;varying float vFur;varying float vLayer;uniform float uRainbow;uniform float uTime;
       float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
       float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
         return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
         mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float strand=vn(vObj*${stone ? 'vec3(24.)' : 'vec3(95.,17.,95.)'});float clump=vn(vObj*vec3(26.,8.,26.)+7.);
-      diffuseColor.rgb*=mix(.85+.3*clump,.35+.95*strand*(.5+clump),clamp(vFur,0.,1.));`)
-      .replace('#include <opaque_fragment>', `float rim=pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);
-      outgoingLight+=diffuseColor.rgb*rim*.55;
-      #include <opaque_fragment>`);
+      float clump=vn(vObj*vec3(30.,12.,30.)+7.);
+      ${stone ? 'diffuseColor.rgb*=.55+.75*vn(vObj*22.)*(.6+clump*.6);' : `
+      vec3 q=vObj*125.;
+      if(vLayer>0.){
+        if(vFur<.45)discard;
+        float len=h31(floor(q)+.5)*(.55+.6*clump);
+        if(len<vLayer||length(fract(q)-.5)>mix(.8,.34,vLayer))discard;
+      }
+      vec3 hue=.5+.5*cos(6.283*(vec3(0.,.33,.67)+vObj.y*.9+vObj.x*.4+uTime*.18));
+      diffuseColor.rgb=mix(diffuseColor.rgb,hue*hue,uRainbow*vFur);
+      diffuseColor.rgb*=mix(.9+.2*clump,mix(.42,1.3,vLayer)*(.75+.5*clump),smoothstep(.3,.9,vFur));`}`);
   };
-  m.customProgramCacheKey = () => stone ? 'stone' : 'fur';
+  m.customProgramCacheKey = () => kind;
   return m;
 }
-let furMat: THREE.Material, stoneMat: THREE.Material;
+let mats: Record<'fur' | 'stone' | 'player', THREE.Material> | null = null;
 const teethMat = new THREE.MeshStandardMaterial({ color: 0xa39877, roughness: 0.5 });
 const toothGeo = new THREE.ConeGeometry(0.013, 0.05, 6);
-const eyeGeo = new THREE.SphereGeometry(0.024, 12, 10);
+const eyeGeo = new THREE.SphereGeometry(0.03, 16, 12);
 
-function painted(g: THREE.BufferGeometry, look: Look) {
-  const p = g.attributes.paint, out = new Float32Array(p.count * 3);
-  const fur = new THREE.Color(look.fur), skin = new THREE.Color(look.skin), silver = new THREE.Color(look.silver), black = new THREE.Color(0x080606), c = new THREE.Color();
+function tintPaint(p: THREE.BufferAttribute, look: Look, out: Float32Array) {
+  const fur = new THREE.Color(look.fur), skin = new THREE.Color(look.skin), silver = new THREE.Color(look.silver);
   for (let i = 0; i < p.count; i++) {
     const a = p.getX(i), b = p.getY(i), d = p.getZ(i), e = 1 - a - b - d;
-    c.setRGB(fur.r * e + skin.r * a + silver.r * b + black.r * d, fur.g * e + skin.g * a + silver.g * b + black.g * d, fur.b * e + skin.b * a + silver.b * b + black.b * d, THREE.LinearSRGBColorSpace);
-    c.toArray(out, i * 3);
+    out[i * 3] = fur.r * e + skin.r * a + silver.r * b + 0.004 * d;
+    out[i * 3 + 1] = fur.g * e + skin.g * a + silver.g * b + 0.002 * d;
+    out[i * 3 + 2] = fur.b * e + skin.b * a + silver.b * b + 0.002 * d;
   }
-  const q = new THREE.BufferGeometry();
-  q.setAttribute('position', g.attributes.position);
-  q.setAttribute('normal', g.attributes.normal);
-  q.setAttribute('paint', p);
-  q.setIndex(g.index);
-  q.setAttribute('color', new THREE.BufferAttribute(out, 3));
-  return q;
 }
-const cache = new Map<string, THREE.BufferGeometry>();
-type PartName = Exclude<keyof ReturnType<typeof sculptAll>, 'banana'>;
+const cache = new Map<Look, Map<string, THREE.InstancedBufferGeometry>>();
+type PartName = keyof ReturnType<typeof sculptAll>;
+const eyePos = new THREE.Vector3(), partPos = new THREE.Vector3();
 function part(name: PartName, look: Look) {
-  furMat ??= skinMaterial(); stoneMat ??= skinMaterial(true);
-  const key = `${name}:${look.fur}`;
-  if (!cache.has(key)) cache.set(key, painted(getParts()[name], look));
-  const m = new THREE.Mesh(cache.get(key), look.stone ? stoneMat : furMat);
-  m.castShadow = true;
+  mats ??= { fur: skinMaterial('fur'), stone: skinMaterial('stone'), player: skinMaterial('player') };
+  let mine = cache.get(look);
+  if (!mine) cache.set(look, mine = new Map());
+  let geo = mine.get(name);
+  if (!geo) {
+    const src = getParts()[name], out = new Float32Array(src.attributes.paint.count * 3);
+    tintPaint(src.attributes.paint as THREE.BufferAttribute, look, out);
+    geo = new THREE.InstancedBufferGeometry();
+    for (const k of ['position', 'normal', 'paint']) geo.setAttribute(k, src.attributes[k]);
+    geo.setIndex(src.index);
+    geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
+    mine.set(name, geo);
+  }
+  const g = geo, m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, look.stone ? mats.stone : look === LOOKS.player ? mats.player : mats.fur);
+  m.onBeforeRender = (_r, _s, cam) => { // fewer fur layers further away
+    const d = eyePos.setFromMatrixPosition(cam.matrixWorld).distanceTo(partPos.setFromMatrixPosition(m.matrixWorld));
+    g.instanceCount = look.stone ? 1 : Math.max(1, Math.round(SHELLS * Math.min(1, 1.35 - d / 13)));
+  };
   return m;
 }
+/** Recolour the player's ape everywhere at once: first-person arms and lobby model. */
+export function setPlayerColor(hex: number, rainbow: boolean) {
+  const look = LOOKS.player as Look;
+  look.fur = hex;
+  look.silver = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.16).getHex();
+  playerFx.rainbow.value = rainbow ? 1 : 0;
+  for (const g of cache.get(look)?.values() ?? []) {
+    tintPaint(g.attributes.paint as THREE.BufferAttribute, look, g.attributes.color.array as Float32Array);
+    g.attributes.color.needsUpdate = true;
+  }
+}
+
+let blob: THREE.Mesh | null = null;
+function groundShadow() {
+  if (!blob) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    q.addColorStop(0, 'rgba(30,20,0,.6)'); q.addColorStop(0.55, 'rgba(30,20,0,.34)'); q.addColorStop(1, 'rgba(30,20,0,0)');
+    g.fillStyle = q; g.fillRect(0, 0, 64, 64);
+    blob = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  }
+  const m = blob.clone();
+  m.position.set(0, 0.012, 0.05);
+  return m;
+}
+const irisGeo = new THREE.SphereGeometry(0.0305, 16, 10, 0, 6.3, 0, 0.62).rotateX(Math.PI / 2);
+const pupilGeo = new THREE.SphereGeometry(0.0312, 12, 6, 0, 6.3, 0, 0.3).rotateX(Math.PI / 2);
+const lidGeo = new THREE.SphereGeometry(0.033, 14, 8, 0, 6.3, 0, 1.25);
+const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe9dfcf, roughness: 0.18 });
 
 const DOWN = new THREE.Vector3(0, -1, 0), tmp = new THREE.Vector3(), dir = new THREE.Vector3(), knee = new THREE.Vector3(), side = new THREE.Vector3();
 
@@ -265,30 +319,28 @@ export class Gorilla {
 
   constructor(readonly look: Look) {
     this.body.add(part('torso', look));
-    this.head.position.set(0, 0.62, 0.72);
+    this.head.position.set(0, 0.6, 0.66);
     this.head.add(part(look.scream ? 'screamHead' : 'head', look));
     if (look.eyes !== null) for (const s of [-1, 1]) {
-      const glow = look.scream || look.stone;
-      const eye = new THREE.Mesh(eyeGeo, glow
-        ? new THREE.MeshBasicMaterial({ color: new THREE.Color(look.eyes).multiplyScalar(look.scream ? 3 : 1.4) })
-        : new THREE.MeshStandardMaterial({ color: look.eyes, roughness: 0.15, emissive: look.eyes, emissiveIntensity: 0.25 }));
-      eye.position.set(s * 0.058, 0.152, 0.283);
+      const eye = new THREE.Group();
+      if (look.scream || look.stone) eye.add(new THREE.Mesh(eyeGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(look.eyes).multiplyScalar(look.scream ? 2.4 : 1.4) })));
+      else eye.add(new THREE.Mesh(eyeGeo, whiteMat), new THREE.Mesh(irisGeo, new THREE.MeshStandardMaterial({ color: look.eyes, roughness: 0.15 })), new THREE.Mesh(pupilGeo, new THREE.MeshBasicMaterial({ color: 0x050303 })));
+      const lid = new THREE.Mesh(lidGeo, new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.7 }));
+      lid.rotation.set(0.42, 0, s * -0.22); // angled in for a hard stare
+      eye.add(lid);
+      eye.position.set(s * 0.058, 0.142, 0.203);
       this.head.add(eye);
-      if (!glow) {
-        const pupil = new THREE.Mesh(eyeGeo, new THREE.MeshBasicMaterial({ color: 0x080504 }));
-        pupil.scale.setScalar(0.55); pupil.position.set(s * 0.057, 0.152, 0.297);
-        this.head.add(pupil);
-      }
     }
     if (look.scream) for (let i = 0; i < 9; i++) {
-      const x = (i - 4) * 0.021, fang = Math.abs(i - 4) === 3 ? 1.9 : 1, z = 0.335 - x * x * 5;
+      const x = (i - 4) * 0.021, fang = Math.abs(i - 4) === 3 ? 1.9 : 1, z = 0.312 - x * x * 5;
       const top = new THREE.Mesh(toothGeo, teethMat), bot = new THREE.Mesh(toothGeo, teethMat);
-      top.position.set(x, -0.035 - fang * 0.012, z); top.rotation.x = Math.PI; top.scale.y = fang;
-      bot.position.set(x * 0.95, -0.112 + fang * 0.01, z - 0.03); bot.scale.y = fang * 0.9;
+      top.position.set(x, -0.055 - fang * 0.012, z); top.rotation.x = Math.PI; top.scale.y = fang;
+      bot.position.set(x * 0.95, -0.125 + fang * 0.01, z - 0.03); bot.scale.y = fang * 0.9;
       this.head.add(top, bot);
     }
     this.body.add(this.head);
-    this.root.add(this.body);
+    this.head.scale.setScalar(1.12);
+    this.root.add(this.body, groundShadow());
     this.arms = [-1, 1].map(s => makeArm(look, s));
     this.legs = [-1, 1].map(() => new Limb(part('thigh', look), part('shin', look), part('foot', look), THIGH, SHIN));
     for (const l of [...this.arms, ...this.legs]) l.addTo(this.root);

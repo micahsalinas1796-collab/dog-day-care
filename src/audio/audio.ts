@@ -1,7 +1,7 @@
 /** Every sound in the game is synthesised here, so there are no audio files to load. */
 export type Sfx =
   | 'step' | 'chime' | 'bank' | 'roar' | 'growl' | 'beat' | 'hit' | 'whoop' | 'alarm' | 'win' | 'lose'
-  | 'click' | 'deny' | 'heart' | 'drip' | 'throw' | 'splat' | 'stone' | 'rustle';
+  | 'click' | 'deny' | 'heart' | 'drip' | 'throw' | 'clank' | 'key' | 'stone' | 'rustle';
 
 class GameAudio {
   private ctx: AudioContext | null = null;
@@ -38,7 +38,7 @@ class GameAudio {
 
     this.drone = c.createGain(); this.drone.gain.value = 0.09; this.drone.connect(this.out);
     this.dread = c.createGain(); this.dread.gain.value = 0; this.dread.connect(this.out);
-    for (const [f, to] of [[41.2, this.drone], [41.7, this.drone], [61.9, this.drone], [116.5, this.dread], [123.5, this.dread], [130.8, this.dread]] as const) {
+    for (const [f, to] of [[41.2, this.drone], [41.7, this.drone], [120, this.drone], [240.6, this.drone], [116.5, this.dread], [123.5, this.dread], [130.8, this.dread]] as const) {
       const o = c.createOscillator(), lp = c.createBiquadFilter();
       o.type = 'sawtooth'; o.frequency.value = f; lp.frequency.value = f * 3.2;
       o.connect(lp).connect(to); o.start();
@@ -107,7 +107,8 @@ class GameAudio {
       case 'heart': this.tone(b, 'sine', 68, 40, 0.14, 0.9); this.tone(b, 'sine', 60, 36, 0.16, 0.7, 0.17); break;
       case 'drip': this.tone(b, 'sine', 900 * r, 1900 * r, 0.05, 0.25); break;
       case 'throw': this.hiss(b, 500, 1500, 2, 0.2, 0.4); break;
-      case 'splat': this.hiss(b, 1400, 200, 1, 0.25, 0.9); this.tone(b, 'sine', 220, 60, 0.2, 0.5); break;
+      case 'clank': [0, 0.13, 0.22, 0.28].forEach((d, i) => { this.tone(b, 'square', 1250 * r, 980, 0.09, 0.3 / (i + 1), d); this.tone(b, 'triangle', 2730 * r, 2400, 0.14, 0.4 / (i + 1), d); }); break;
+      case 'key': this.hiss(b, 2600 * r, 1400, 2, 0.035, 0.7); this.tone(b, 'triangle', 260 * r, 150, 0.05, 0.4); break;
       case 'stone': this.hiss(b, 220, 90, 3, 0.35, 1); this.tone(b, 'square', 52, 34, 0.3, 0.2); break;
       case 'rustle': this.hiss(b, 3200, 2200, 1, 0.22, 0.25); break;
     }

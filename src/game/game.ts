@@ -5,37 +5,44 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, HEIGHT, makeRng } from './world';
-import { Gorilla, LOOKS, lootGeometry, makeArm } from './gorilla';
+import { Gorilla, LOOKS, lootGeometry, makeArm, playerFx } from './gorilla';
 import type { Limb } from './gorilla';
 import { Mate, Monster, MONSTER_NAMES } from './actors';
 import type { MonsterKind } from './actors';
+import { Computer, applyMe, hasCode } from './computer';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { audio } from '../audio/audio';
 import type { Sfx } from '../audio/audio';
 
 export type Phase = 'title' | 'play' | 'pause' | 'shop' | 'over';
 export type Mode = 'heist' | 'monster';
-export type UpgradeId = 'pack' | 'speed' | 'quiet' | 'chest' | 'banana' | 'heart';
+export type UpgradeId = 'pack' | 'speed' | 'quiet' | 'chest' | 'can' | 'heart';
 
 export const UPGRADES: { id: UpgradeId; name: string; text: string; cost: number; max: number }[] = [
   { id: 'pack', name: 'Bigger hands', text: 'Carry one more piece of gold', cost: 300, max: 3 },
   { id: 'speed', name: 'Leg day', text: 'Move 8% faster and sprint for longer', cost: 350, max: 3 },
   { id: 'quiet', name: 'Soft knuckles', text: 'Your steps carry 20% less far', cost: 300, max: 3 },
   { id: 'chest', name: 'Barrel chest', text: 'Chest beat recharges faster and stuns longer', cost: 400, max: 3 },
-  { id: 'banana', name: 'Ripe bunch', text: 'Two more bananas to throw each night', cost: 200, max: 3 },
+  { id: 'can', name: 'Six-pack', text: 'Two more cans to throw each night', cost: 200, max: 3 },
   { id: 'heart', name: 'Patch up', text: 'Win back one lost life', cost: 500, max: 99 },
 ];
 
 export interface Save { night: number; gold: number; lives: number; up: Record<UpgradeId, number> }
-const freshSave = (): Save => ({ night: 1, gold: 0, lives: 3, up: { pack: 0, speed: 0, quiet: 0, chest: 0, banana: 0, heart: 0 } });
-const RUN = 'silverback.run', BEST = 'silverback.best';
+const freshSave = (): Save => ({ night: 1, gold: 0, lives: 3, up: { pack: 0, speed: 0, quiet: 0, chest: 0, can: 0, heart: 0 } });
+const RUN = 'willa.run', BEST = 'willa.best';
 function read<T>(k: string): T | null { try { return JSON.parse(localStorage.getItem(k) ?? 'null') as T | null; } catch { return null; } }
 function write(k: string, v: unknown) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage is optional */ } }
+{ // Carry over a run saved under the game's first name.
+  const old = read<Save & { up: { banana?: number } }>('silverback.run');
+  if (old && !read(RUN)) { old.up.can = old.up.banana ?? 0; delete old.up.banana; write(RUN, old); write(BEST, read('silverback.best')); }
+  write('silverback.run', null);
+}
 
 export interface Hud {
   phase: Phase; mode: Mode; night: number; best: number; gold: number; banked: number; quota: number; lives: number; time: number;
-  carrying: number; pack: number; stamina: number; noise: number; beat: number; bananas: number; home: number; homeDist: number;
+  carrying: number; pack: number; stamina: number; noise: number; beat: number; cans: number; home: number; homeDist: number;
   prompt: string; danger: number; hidden: boolean; blackout: boolean; crouch: boolean; light: boolean; up: Record<UpgradeId, number>;
-  catches: number; won: boolean; reason: string; hurt: number; canContinue: number; vr: boolean; newThreat: string;
+  catches: number; won: boolean; reason: string; hurt: number; canContinue: number; vr: boolean; newThreat: string; atComputer: boolean;
 }
 export type Tone = 'good' | 'bad' | 'info';
 
@@ -53,6 +60,7 @@ export class Loot {
   }
 }
 
+const RED = new THREE.Color(0xff6a4a), RED_LOW = new THREE.Color(0x6b1c10);
 const UP = new THREE.Vector3(0, 1, 0);
 const ARM_POLE = [new THREE.Vector3(-1, -0.6, 0.4), new THREE.Vector3(1, -0.6, 0.4)];
 
@@ -69,7 +77,7 @@ export class Game {
   noiseLevel = 0;
   crouching = false;
   hidden = false;
-  lightOn = true;
+  lightOn = false;
   blackout = false;
   readonly touch = { x: 0, y: 0, sprint: false, climb: false };
 
@@ -77,7 +85,7 @@ export class Game {
   private rig = new THREE.Group();
   private composer: EffectComposer | null = null;
   private torch = new THREE.SpotLight(0xffe2b0, 14, 28, 0.62, 0.6, 0.95);
-  private hemi = new THREE.HemisphereLight(0x7fa89a, 0x1c1a12, 0.5);
+  private hemi = new THREE.HemisphereLight(0xfff4d2, 0xb39a5c, 2);
   private pool: THREE.PointLight[] = [];
   private dust: THREE.Points;
   private goldMat: THREE.MeshStandardMaterial;
@@ -104,7 +112,7 @@ export class Game {
   private reachT = 0;
   private beatT = 0;
   private beatCd = 0;
-  private bananas = 3;
+  private cans = 3;
   private banked = 0;
   private quota = 0;
   private left = 0;
@@ -125,6 +133,9 @@ export class Game {
   private frames = 0;
   private dpr = 1;
   private warned = 0;
+  private alarm = 0;
+  private computer: Computer | null = null;
+  private atComputer = false;
   private isTouch = matchMedia('(pointer: coarse)').matches;
 
   // VR
@@ -139,25 +150,20 @@ export class Game {
   constructor(private host: HTMLElement, private onHud: (h: Hud) => void, private onToast: (t: string, tone: Tone) => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.25;
-    r.shadowMap.enabled = !this.isTouch;
+    r.toneMappingExposure = 1.0;
     r.xr.enabled = true;
     r.xr.setReferenceSpaceType('local-floor');
     r.xr.setFoveation(1);
     host.appendChild(r.domElement);
-    this.scene.background = new THREE.Color(0x07110f);
-    this.scene.fog = new THREE.FogExp2(0x07110f, 0.058);
+    this.scene.background = new THREE.Color(0xc9b465);
+    this.scene.fog = new THREE.FogExp2(0xc9b465, 0.02);
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.07;
+    this.scene.environmentIntensity = 0.25;
     pm.dispose();
     this.goldMat = new THREE.MeshStandardMaterial({ color: 0xffb21f, metalness: 1, roughness: 0.24, emissive: 0xff9500, emissiveIntensity: 0.22, envMap: this.scene.environment, envMapIntensity: 1.6 });
     this.gemMat = new THREE.MeshStandardMaterial({ color: 0x7ff5e4, metalness: 0.2, roughness: 0.05, emissive: 0x18c9b0, emissiveIntensity: 0.7, flatShading: true, envMap: this.scene.environment, envMapIntensity: 2 });
 
-    this.torch.castShadow = !this.isTouch;
-    this.torch.shadow.mapSize.set(1024, 1024);
-    this.torch.shadow.camera.near = 0.3;
-    this.torch.shadow.bias = -0.0015;
     this.torch.position.set(0.25, 0.22, 0.1);
     this.torch.target.position.set(0, -0.12, -4);
     this.camera.add(this.torch, this.torch.target);
@@ -167,12 +173,12 @@ export class Game {
     for (let i = 0; i < (this.isTouch ? 3 : 4); i++) { const l = new THREE.PointLight(0xffffff, 0, 11, 1.7); this.pool.push(l); this.scene.add(l); }
 
     this.arms = [-1, 1].map(s => makeArm(LOOKS.player, s));
-    for (const a of this.arms) { a.addTo(this.armRoot); for (const m of [a.upper, a.lower, a.end]) { m.castShadow = false; m.frustumCulled = false; } a.upper.visible = false; }
+    for (const a of this.arms) { a.addTo(this.armRoot); for (const m of [a.upper, a.lower, a.end]) { m.frustumCulled = false; } a.upper.visible = false; }
 
     const dp = new Float32Array(260 * 3).map(() => Math.random() * 14 - 7);
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
-    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xcfe0b8, size: 0.02, transparent: true, opacity: 0.4, depthWrite: false }));
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xfffbe6, size: 0.014, transparent: true, opacity: 0.5, depthWrite: false }));
     this.dust.frustumCulled = false;
     this.scene.add(this.dust);
 
@@ -198,7 +204,7 @@ export class Game {
     if (!this.isTouch) {
       this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.6, 0.85));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.5, 1.05));
       this.composer.addPass(new OutputPass());
     }
     this.dpr = Math.min(devicePixelRatio, this.isTouch ? 1.5 : 1.75);
@@ -239,13 +245,20 @@ export class Game {
     this.listen<KeyboardEvent>(window, 'keydown', e => {
       if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter') && this.phase !== 'play') return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && this.phase === 'play') e.preventDefault();
+      if (this.phase === 'title' && this.atComputer) {
+        const key = e.code === 'Escape' ? null : e.code === 'Backspace' ? 'DEL' : e.code === 'Enter' ? 'ENTER' : /^[a-z0-9]$/i.test(e.key) && !e.ctrlKey && !e.metaKey ? e.key.toUpperCase() : '';
+        if (key === null) this.useComputer(null);
+        else if (key) { e.preventDefault(); this.computer?.press(key); }
+        return;
+      }
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === 'Escape' || e.code === 'KeyP') { if (this.phase === 'play') this.pause(); else if (this.phase === 'pause') this.resume(); }
+      if (this.phase === 'title' && e.code === 'KeyE') this.use();
       if (this.phase !== 'play') return;
       if (e.code === 'KeyE') this.use();
       if (e.code === 'KeyQ') this.chestBeat();
-      if (e.code === 'KeyG') this.throwBanana();
+      if (e.code === 'KeyG') this.throwCan();
       if (e.code === 'KeyF') this.toggleLight();
     });
     this.listen<KeyboardEvent>(window, 'keyup', e => this.keys.delete(e.code));
@@ -254,18 +267,21 @@ export class Game {
     const el = this.renderer.domElement;
     let drag = -1, lx = 0, ly = 0, moved = 0;
     this.listen<PointerEvent>(el, 'pointerdown', e => {
-      if (this.phase !== 'play') return;
-      if (document.pointerLockElement === el) { if (this.mode === 'monster' || e.button === 0) this.use(); else this.throwBanana(); return; }
+      if (this.phase === 'title') {
+        this.aim.set(e.clientX / el.clientWidth * 2 - 1, 1 - e.clientY / el.clientHeight * 2);
+        if (this.atComputer) { const key = this.computer?.pick(this.aim, this.camera); if (key) { audio.start(); this.computer!.press(key); } return; }
+      } else if (this.phase !== 'play') return;
+      if (document.pointerLockElement === el) { if (this.mode === 'monster' || e.button === 0) this.use(); else this.throwCan(); return; }
       drag = e.pointerId; lx = e.clientX; ly = e.clientY; moved = 0;
       el.setPointerCapture(e.pointerId);
-      if (e.pointerType === 'mouse') this.lock();
+      if (e.pointerType === 'mouse' && this.phase === 'play') this.lock();
     });
     this.listen<PointerEvent>(el, 'pointermove', e => {
-      if (this.phase !== 'play') return;
+      if (this.phase !== 'play' && this.phase !== 'title') return;
       if (document.pointerLockElement === el) this.turn(e.movementX, e.movementY, 0.0021);
       else if (e.pointerId === drag) { const a = e.clientX - lx, b = e.clientY - ly; moved += Math.abs(a) + Math.abs(b); this.turn(a, b, 0.0055); lx = e.clientX; ly = e.clientY; }
     });
-    this.listen<PointerEvent>(el, 'pointerup', e => { if (e.pointerId === drag) { drag = -1; if (moved < 8 && this.phase === 'play') this.use(); } });
+    this.listen<PointerEvent>(el, 'pointerup', e => { if (e.pointerId === drag) { drag = -1; if (moved < 8) { if (this.phase === 'play') this.use(); else if (this.phase === 'title' && this.computer?.touched(this.aim, this.camera)) this.useComputer(this.computer.tab); } } });
     this.listen<PointerEvent>(el, 'pointercancel', () => { drag = -1; });
     this.listen(el, 'contextmenu', e => e.preventDefault());
     let wasLocked = false;
@@ -276,6 +292,7 @@ export class Game {
     });
   }
   /** Mouse look needs pointer lock; where a page refuses it, dragging still turns the view. */
+  private aim = new THREE.Vector2();
   private lock() {
     if (this.isTouch || this.renderer.xr.isPresenting) return;
     try { Promise.resolve(this.renderer.domElement.requestPointerLock() as unknown as Promise<void>).catch(() => {}); } catch { /* drag to look */ }
@@ -288,33 +305,51 @@ export class Game {
   }
 
   // ---- flow ---------------------------------------------------------------
-  private setWorld(night: number) {
+  private setWorld(night: number, lobby = false) {
+    this.computer?.dispose(); this.computer = null; this.atComputer = false;
     this.world?.dispose();
     for (const a of [...this.monsters, ...this.mates]) a.ape.root.removeFromParent();
     if (this.poser) { this.poser.root.removeFromParent(); this.poser = null; }
     for (const l of this.loot) l.mesh.removeFromParent();
     for (const b of this.thrown) b.mesh.removeFromParent();
     this.monsters = []; this.mates = []; this.loot = []; this.held = []; this.thrown = [];
-    this.world = new World(night, makeRng((Math.random() * 2 ** 32) >>> 0));
+    this.world = new World(night, makeRng((Math.random() * 2 ** 32) >>> 0), lobby);
     this.scene.add(this.world.group);
   }
   showTitle() {
     this.unlock();
     this.phase = 'title';
     this.blackout = false;
-    this.setWorld(1);
-    this.poser = new Gorilla(LOOKS.redeye);
+    this.mode = 'heist';
+    this.setWorld(1, true);
+    applyMe();
+    this.poser = new Gorilla(LOOKS.player);
+    this.poser.root.position.set(-3.45, 0, -6.0);
+    this.poser.root.rotation.y = 0.12;
     this.scene.add(this.poser.root);
-    this.lightOn = true;
-    this.pos.set(-1.1, 1.25, 1.9);
+    this.computer = new Computer(-4, -4.5);
+    this.world.addBox(-4, -4.5, 1.05, 0.52, 1.4);
+    this.scene.add(this.computer.group);
+    this.pos.set(-0.9, 1.2, 0.6); this.yaw = 0.42; this.pitch = -0.02; this.vel.set(0, 0, 0);
+    this.stamina = 1; this.held = [];
     this.scare = null; this.hurt = 0; this.danger = 0;
     audio.setDread(0);
+    if (this.renderer.xr.isPresenting) this.seatRig();
+    this.push();
+  }
+  /** Walk the player up to the lobby computer on the given screen, or step away from it. */
+  useComputer(tab: 'COLOR' | 'CODE' | null) {
+    if (this.phase !== 'title' || !this.computer) return;
+    audio.start();
+    this.atComputer = tab !== null; this.keys.clear(); this.touch.x = this.touch.y = 0;
+    if (tab) { this.computer.press(tab); this.pos.set(-4, 1.2, -3.3); this.yaw = 0; this.pitch = -0.1; }
     this.push();
   }
   start(mode: Mode, resume = false) {
     audio.start();
     this.mode = mode;
     this.save = (resume && read<Save>(RUN)) || freshSave();
+    if (!resume && hasCode('LEVEL0')) this.save.gold = 500;
     this.beginNight();
   }
   get night() { return this.save.night; }
@@ -325,7 +360,7 @@ export class Game {
     this.blackout = false; this.warned = 0;
     this.banked = 0; this.catches = 0; this.won = false; this.reason = '';
     this.stamina = 1; this.winded = false; this.beatCd = 0; this.beatT = 0; this.grace = 2; this.hurt = 0; this.scare = null;
-    this.bananas = 3 + up.banana * 2;
+    this.cans = 3 + up.can * 2;
     this.left = 230 + Math.min(n, 8) * 15;
     this.vel.set(0, 0, 0);
     this.world.elevatorLight.material = new THREE.MeshBasicMaterial({ color: 0xff3018 });
@@ -337,7 +372,7 @@ export class Game {
     for (let i = 0; i < count; i++) this.mates.push(new Mate(this, crew[i % 3][0], crew[i % 3][1], i));
     if (this.mode === 'monster') {
       this.pos.copy(this.world.randomSpot(16, Math.random)); this.pos.y = 1.5;
-      this.toast('You are Red-Eye. Catch 8 apes before they crush 2,500 gold.', 'bad');
+      this.toast('You are Red-Eye. Catch 10 apes before they crush 2,500 gold.', 'bad');
     } else {
       this.pos.set(0, 1.2, 3); this.yaw = 0; this.pitch = 0;
       const kinds: MonsterKind[] = n === 1 ? ['echo'] : n === 2 ? ['echo', 'redeye'] : ['echo', 'redeye', 'statue'];
@@ -385,12 +420,14 @@ export class Game {
   }
 
   private spawnLoot(count: number) {
-    const gem = new THREE.OctahedronGeometry(0.17), bar = new THREE.BoxGeometry(0.4, 0.13, 0.19);
+    const gem = new THREE.OctahedronGeometry(0.17), bar = new THREE.CylinderGeometry(0.1, 0.15, 0.46, 4, 1).rotateY(Math.PI / 4).rotateZ(Math.PI / 2).toNonIndexed();
+    bar.computeVertexNormals();
+    const stack = mergeGeometries([bar.clone().translate(0, 0, -0.14), bar.clone().translate(0, 0, 0.14), bar.clone().translate(0, 0.2, 0)]);
     for (const p of this.world.lootSpots(count)) {
       const r = Math.random();
       let m: THREE.Object3D, v: number, name: string;
-      if (r < 0.5) { m = new THREE.Mesh(lootGeometry.banana(), this.goldMat); m.scale.setScalar(1.25); v = 100; name = 'golden banana'; }
-      else if (r < 0.75) { m = new THREE.Mesh(bar, this.goldMat); v = 150; name = 'gold bar'; }
+      if (r < 0.52) { m = new THREE.Mesh(bar, this.goldMat); v = 100; name = 'gold bar'; }
+      else if (r < 0.76) { m = new THREE.Mesh(stack, this.goldMat); m.scale.setScalar(0.85); v = 150; name = 'stack of gold'; }
       else if (r < 0.92) { m = new THREE.Mesh(gem, this.gemMat); v = 250; name = 'diamond'; }
       else { m = new THREE.Mesh(lootGeometry.idol(), this.goldMat); m.scale.setScalar(0.95); v = 500; name = 'golden ape idol'; }
       m.rotation.y = Math.random() * 6;
@@ -474,6 +511,7 @@ export class Game {
     this.toast(`Picked up a ${l.name}, worth ${l.value}`, 'good');
   }
   use() {
+    if (this.phase === 'title') { if (this.prompt && this.computer) this.useComputer(this.computer.tab); return; }
     if (this.phase !== 'play' || this.scare) return;
     if (this.mode === 'monster') {
       if (this.reachT > 0) return;
@@ -483,8 +521,8 @@ export class Game {
       this.vel.x += this.v2.x * 5; this.vel.z += this.v2.z * 5;
       for (const m of this.mates) if (m.down <= 0 && Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z) < 2.6 && this.canSee(m.pos, 1)) {
         m.knock(); this.catches++; audio.play('hit');
-        this.toast(`Caught ${m.name}. ${Math.max(0, 8 - this.catches)} to go.`, 'good');
-        if (this.catches >= 8) this.finish(true, `You caught 8 apes. They crushed only ${this.banked.toLocaleString()} gold.`);
+        this.toast(`Caught ${m.name}. ${Math.max(0, 10 - this.catches)} to go.`, 'good');
+        if (this.catches >= 10) this.finish(true, `You caught 10 apes. They crushed only ${this.banked.toLocaleString()} gold.`);
         break;
       }
       return;
@@ -509,11 +547,11 @@ export class Game {
     this.noise(this.pos, 28);
     this.toast(n ? 'Stunned it. Move.' : 'Everything down here heard that.', n ? 'good' : 'bad');
   }
-  throwBanana(from?: THREE.Vector3, v?: THREE.Vector3) {
+  throwCan(from?: THREE.Vector3, v?: THREE.Vector3) {
     if (this.phase !== 'play' || this.scare || this.mode === 'monster') return;
-    if (this.bananas <= 0) { audio.play('deny'); this.toast('No bananas left tonight.', 'info'); return; }
-    this.bananas--;
-    const mesh = new THREE.Mesh(lootGeometry.banana(), new THREE.MeshStandardMaterial({ color: 0xe8c832, roughness: 0.6 }));
+    if (this.cans <= 0) { audio.play('deny'); this.toast('No cans left tonight.', 'info'); return; }
+    this.cans--;
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.19, 14), new THREE.MeshStandardMaterial({ color: 0xc42a1c, roughness: 0.3, metalness: 0.5 }));
     this.camera.getWorldDirection(this.v2);
     mesh.position.copy(from ?? this.v1.copy(this.pos).addScaledVector(this.v2, 0.5));
     this.scene.add(mesh);
@@ -556,28 +594,30 @@ export class Game {
   }
 
   private idleScene(dt: number, xr: boolean) {
-    if (this.poser) {
-      this.poser.root.position.set(0.35, 0, -1.0);
-      this.poser.root.rotation.y = -0.35;
-      this.poser.lookYaw = Math.sin(this.time * 0.4) * 0.12;
-      this.poser.pose = this.time % 14 > 12.6 ? 'beat' : 'walk';
-      this.poser.update(dt, 0);
-    }
-    if (xr) return;
-    if (this.phase === 'title') {
-      const tall = this.camera.aspect < 1, s = Math.sin(this.time * 0.25) * 0.12;
-      this.camera.position.set(tall ? 0.1 + s : -0.7 + s, 1.05, tall ? 2.5 : 1.75);
-      this.camera.rotation.set(tall ? -0.22 : 0.02, tall ? -0.02 : 0.13 - s * 0.1, 0);
-    }
+    this.world.drums.forEach((d, i) => { d.rotation.x += dt * (i ? -1 : 1); });
+    if (this.phase !== 'title' || !this.poser || !this.computer) return;
+    this.poser.lookYaw = Math.sin(this.time * 0.5) * 0.25;
+    this.poser.pose = this.time % 15 > 13.4 ? 'beat' : 'walk';
+    this.poser.update(dt, 0);
+    this.computer.update(dt);
+    const near = Math.hypot(this.pos.x + 4, this.pos.z + 3.4) < 1.9;
+    this.prompt = near && !this.atComputer ? 'Use the computer' : '';
+    if (xr) { this.moveXr(dt); this.computer.poke(this.xrHands.map(h => h.stuck)); return; }
+    if (!this.atComputer) { this.moveDesktop(dt); return; }
+    // Frame the whole keyboard, whatever shape the screen is.
+    const half = Math.tan(this.camera.fov * Math.PI / 360), d = Math.max(0.8 / (half * this.camera.aspect), 0.78 / half);
+    const k = Math.min(1, dt * 7), goal = this.v1.set(-4, 1.12 + d * 0.34, -4.38 + d * 0.95), was = this.v2.setFromEuler(this.camera.rotation);
+    this.camera.position.lerp(goal, k);
+    this.camera.rotation.set(was.x + (-Math.atan2(goal.y - 0.98, d * 0.95) - was.x) * k, was.y * (1 - k), 0);
   }
 
   private play(dt: number, xr: boolean) {
     this.left -= dt; this.grace -= dt; this.beatCd -= dt; this.hurt = Math.max(0, this.hurt - dt * 0.7);
-    if (this.left < 60 && this.warned === 0) { this.warned = 1; audio.play('alarm', 0.6); this.toast('One minute until the lights go out.', 'bad'); }
+    if (this.left < 60 && this.warned === 0) { this.warned = 1; audio.play('alarm', 0.6); this.toast('One minute until the alarm.', 'bad'); }
     if (this.left <= 0 && !this.blackout) {
-      if (this.mode === 'monster') { this.finish(false, `Time ran out. You caught ${this.catches} of 8.`); return; }
+      if (this.mode === 'monster') { this.finish(false, `Time ran out. You caught ${this.catches} of 10.`); return; }
       this.blackout = true; audio.play('alarm');
-      this.toast('Lights out. Nowhere is safe now, not even home.', 'bad');
+      this.toast('Alarm! Nowhere is safe now, not even home.', 'bad');
     }
     if (this.scare) {
       this.scareStep(dt, xr);
@@ -614,7 +654,7 @@ export class Game {
       b.mesh.position.addScaledVector(b.v, dt); b.mesh.rotation.x += dt * 9; b.mesh.rotation.z += dt * 6;
       this.v1.copy(b.mesh.position);
       if (this.world.pushSphere(b.mesh.position, 0.08)) {
-        if (b.mesh.position.y < 0.12 || Math.abs(b.mesh.position.y - this.v1.y) > 0.001) { b.landed = true; this.sfxAt('splat', b.mesh.position, 1, 26); this.noise(b.mesh.position, 20); }
+        if (b.mesh.position.y < 0.12 || Math.abs(b.mesh.position.y - this.v1.y) > 0.001) { b.landed = true; this.sfxAt('clank', b.mesh.position, 1, 26); this.noise(b.mesh.position, 20); }
         else { b.v.x *= -0.35; b.v.z *= -0.35; }
       }
     }
@@ -670,6 +710,7 @@ export class Game {
     const wantRun = (k.has('ShiftLeft') || k.has('ShiftRight') || this.touch.sprint) && il > 0.3 && !this.crouching;
     if (this.stamina <= 0) this.winded = true;
     if (this.stamina > 0.3) this.winded = false;
+    this.world.ducking = this.crouching;
     const run = wantRun && !this.winded && this.grounded;
     const weight = 1 - this.held.reduce((a, l) => a + (l.heavy ? 0.16 : 0.045), 0);
     const speed = (monster ? (run ? 6.3 : 4.2) : this.crouching ? 1.7 : run || (!this.grounded && wantRun) ? 5.9 : 3.5) * weight * (1 + up.speed * 0.08);
@@ -741,14 +782,18 @@ export class Game {
       if (!s) { p.intensity = 0; return; }
       const fl = s.l.flicker && Math.sin(this.time * 23 + s.l.flicker * 9) * Math.sin(this.time * 7.3 + s.l.flicker) > 0.55 ? 0.15 : 1;
       if (!p.position.equals(s.l.pos)) { p.position.copy(s.l.pos); p.intensity = 0; }
-      const want = this.blackout ? 5 + Math.sin(this.time * 5) * 4 : 17 * fl;
+      const want = this.blackout ? 9 + Math.sin(this.time * 5) * 6 : 11 * fl;
       p.intensity += (want - p.intensity) * Math.min(1, dt * 12);
       if (this.blackout) p.color.set(0xff2a12); else p.color.copy(s.l.color);
     });
-    const eyes = this.mode === 'monster' && this.phase === 'play';
-    this.torch.intensity = eyes ? 10 : this.lightOn ? (this.phase === 'title' ? 10 : 14) : 0;
-    this.torch.color.set(eyes ? 0xff6a50 : 0xffe2b0);
-    this.hemi.intensity = eyes ? 1.3 : this.blackout ? 0.18 : 0.55;
+    this.torch.intensity = this.lightOn ? 9 : 0;
+    const red = this.blackout ? 1 : 0;
+    this.alarm += (red - this.alarm) * Math.min(1, dt * 1.5);
+    this.hemi.color.set(0xfff4d2).lerp(RED, this.alarm); this.hemi.groundColor.set(0xb39a5c).lerp(RED_LOW, this.alarm);
+    this.hemi.intensity = 2 - this.alarm * 0.7;
+    (this.scene.background as THREE.Color).set(0xc9b465).lerp(RED_LOW, this.alarm); this.scene.fog!.color.copy(this.scene.background as THREE.Color);
+    this.world.setAlarm(this.alarm);
+    playerFx.time.value = this.time;
     const a = this.dust.geometry.attributes.position as THREE.BufferAttribute, c = this.camera.getWorldPosition(this.v1);
     for (let i = 0; i < a.count; i++) {
       const w = (v: number, o: number) => o + ((v - o + 7) % 14 + 14) % 14 - 7;
@@ -760,7 +805,7 @@ export class Game {
   /** First-person arms: knuckles swing with your stride, reach on a grab, thump on a chest beat. */
   private drawHands(dt: number, xr: boolean) {
     this.reachT -= dt; this.beatT -= dt;
-    this.armRoot.visible = xr || (this.phase === 'play' && !this.scare) || this.phase === 'pause';
+    this.armRoot.visible = xr || (this.phase === 'play' && !this.scare) || this.phase === 'pause' || (this.phase === 'title' && !this.atComputer);
     if (!this.armRoot.visible) return;
     if (xr) {
       this.armRoot.position.set(0, 0, 0); this.armRoot.quaternion.identity();
@@ -799,8 +844,7 @@ export class Game {
       audio.start();
       const s = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
       await this.renderer.xr.setSession(s);
-      this.torch.castShadow = false;
-      s.addEventListener('end', () => { this.torch.castShadow = !this.isTouch; this.rig.position.set(0, 0, 0); this.rig.rotation.y = 0; this.pause(); this.resize(); if (this.phase !== 'play') this.push(); });
+      s.addEventListener('end', () => { this.rig.position.set(0, 0, 0); this.rig.rotation.y = 0; this.pause(); this.resize(); if (this.phase !== 'play') this.push(); });
       this.seatRig();
       return true;
     } catch { return false; }
@@ -829,24 +873,24 @@ export class Game {
           if (grip) { const l = this.nearestLoot(h.stuck, 0.6); if (l && this.held.length < this.packSize) { this.grab(l); void gp.hapticActuators?.[0]?.pulse?.(0.7, 80); } }
           if (press) {
             if (h.stuck.distanceTo(this.v1.set(0, 1.3, 7)) < 1.5) this.use();
-            else this.throwBanana(h.stuck.clone(), this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(11).add(new THREE.Vector3(0, 2, 0)));
+            else this.throwCan(h.stuck.clone(), this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(11).add(new THREE.Vector3(0, 2, 0)));
           }
           if (a && h.src!.handedness === 'left' && !this.aHeld) this.toggleLight();
         }
         if (h.src!.handedness === 'left') this.aHeld = a;
-        if (Math.abs(sx) > 0.7 && h.prevStick === 0) { // snap turn about the head
-          const head = this.camera.getWorldPosition(new THREE.Vector3());
-          this.rig.rotation.y -= Math.sign(sx) * Math.PI / 6;
-          this.rig.updateMatrixWorld(true);
-          this.rig.position.add(head.sub(this.camera.getWorldPosition(this.v1)));
-          this.rig.updateMatrixWorld(true);
-          for (const q of this.xrHands) q.grip.getWorldPosition(q.stuck);
-          h.prevStick = 1;
-        }
       } else {
         const items = this.menuItems();
         if (Math.abs(sy) > 0.6 && h.prevStick === 0) { this.menuIndex = (this.menuIndex + Math.sign(sy) + items.length) % items.length; h.prevStick = 1; audio.play('click', 0.6); }
         if (press) items[this.menuIndex % items.length]?.run();
+      }
+      if ((this.phase === 'play' || this.phase === 'title') && Math.abs(sx) > 0.7 && h.prevStick === 0) { // snap turn about the head
+        const head = this.camera.getWorldPosition(new THREE.Vector3());
+        this.rig.rotation.y -= Math.sign(sx) * Math.PI / 6;
+        this.rig.updateMatrixWorld(true);
+        this.rig.position.add(head.sub(this.camera.getWorldPosition(this.v1)));
+        this.rig.updateMatrixWorld(true);
+        for (const q of this.xrHands) q.grip.getWorldPosition(q.stuck);
+        h.prevStick = 1;
       }
       if (Math.abs(sx) < 0.4 && Math.abs(sy) < 0.4) h.prevStick = 0;
       h.prevTrig = trig; h.prevGrip = grip;
@@ -915,6 +959,7 @@ export class Game {
     this.pos.copy(p);
     const feet = p.y - w.groundAt(p.x, p.z, p.y - 0.4);
     this.crouching = feet < 0.75;
+    w.ducking = this.crouching;
     const f = this.camera.getWorldDirection(this.v2);
     this.yaw = Math.atan2(-f.x, -f.z);
   }
@@ -934,8 +979,8 @@ export class Game {
         { label: `Start night ${this.night}`, run: () => this.nextNight() },
         ...UPGRADES.map(u => ({ label: `${u.name}  ${this.save.up[u.id] >= u.max ? 'maxed' : this.price(u.id)}`, run: () => { this.buy(u.id); } })),
       ];
-      case 'pause': return [{ label: 'Keep going', run: () => this.resume() }, { label: 'Quit to title', run: () => { this.showTitle(); this.seatRig(); } }];
-      case 'over': return [{ label: 'Go again', run: () => this.start(this.mode) }, { label: 'Title', run: () => { this.showTitle(); this.seatRig(); } }];
+      case 'pause': return [{ label: 'Keep going', run: () => this.resume() }, { label: 'Quit to title', run: () => { this.showTitle(); } }];
+      case 'over': return [{ label: 'Go again', run: () => this.start(this.mode) }, { label: 'Title', run: () => { this.showTitle(); } }];
       default: return [];
     }
   }
@@ -949,12 +994,12 @@ export class Game {
     if (W.mesh.visible && key !== W.last) {
       W.last = key;
       const g = W.g;
-      g.clearRect(0, 0, 512, 320); g.fillStyle = 'rgba(8,20,17,.9)'; g.fillRect(0, 0, 512, 320);
-      g.fillStyle = '#ffc13d'; g.font = font(78); g.fillText(`${this.banked} / ${this.quota}`, 24, 84);
-      g.fillStyle = '#eef3e2'; g.font = font(54);
-      g.fillText(this.left > 0 ? `Lights ${clock(this.left)}` : 'Lights out', 24, 160);
-      g.fillText(this.mode === 'monster' ? `Caught ${this.catches} / 8` : `Holding ${this.held.length} / ${this.packSize}`, 24, 226);
-      if (this.mode === 'heist') g.fillText(`Lives ${this.save.lives}   Bananas ${this.bananas}`, 24, 292);
+      g.clearRect(0, 0, 512, 320); g.fillStyle = 'rgba(43,34,12,.9)'; g.fillRect(0, 0, 512, 320);
+      g.fillStyle = '#f6d75a'; g.font = font(78); g.fillText(`${this.banked} / ${this.quota}`, 24, 84);
+      g.fillStyle = '#fff8dd'; g.font = font(54);
+      g.fillText(this.left > 0 ? `Alarm in ${clock(this.left)}` : 'Alarm!', 24, 160);
+      g.fillText(this.mode === 'monster' ? `Caught ${this.catches} / 10` : `Holding ${this.held.length} / ${this.packSize}`, 24, 226);
+      if (this.mode === 'heist') g.fillText(`Lives ${this.save.lives}   Cans ${this.cans}`, 24, 292);
       W.tex.needsUpdate = true;
     }
     const menu = this.phase !== 'play';
@@ -963,28 +1008,28 @@ export class Game {
     const head = this.camera.getWorldPosition(new THREE.Vector3()), f = this.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
     const goal = head.clone().addScaledVector(f, 1.6); if (!menu) goal.y -= 0.25;
     if (!this.panelPlaced) { P.mesh.position.copy(goal); this.panelPlaced = true; } else if (!menu || P.mesh.position.distanceTo(goal) > 1) P.mesh.position.lerp(goal, 0.08);
-    P.mesh.lookAt(head);
+    if (this.phase === 'title') { P.mesh.position.set(3.6, 1.45, -4.6); P.mesh.rotation.set(0, -0.35, 0); } else P.mesh.lookAt(head);
     const items = this.menuItems(), pk = `${this.phase}|${text}|${this.menuIndex}|${items.map(i => i.label)}|${this.save.gold}`;
     if (pk === P.last) return;
     P.last = pk;
     const g = P.g;
     g.clearRect(0, 0, 1024, 768); g.textAlign = 'center';
     if (menu) {
-      g.fillStyle = 'rgba(8,20,17,.92)'; g.fillRect(0, 0, 1024, 768);
-      g.fillStyle = '#ffc13d'; g.font = '400 84px "Saira Stencil One", Impact, sans-serif';
-      g.fillText(this.phase === 'title' ? 'SILVERBACK' : this.phase === 'shop' ? `${this.save.gold} GOLD` : this.phase === 'pause' ? 'PAUSED' : this.won ? 'YOU WIN' : 'CAUGHT', 512, 110);
-      g.font = font(34); g.fillStyle = '#b9c7b4';
-      g.fillText(this.phase === 'over' ? this.reason : 'Push off floors and walls with your hands. Grip grabs gold, trigger throws a banana.', 512, 165, 960);
+      g.fillStyle = 'rgba(43,34,12,.92)'; g.fillRect(0, 0, 1024, 768);
+      g.fillStyle = '#f6d75a'; g.font = '400 84px Anton, Impact, sans-serif';
+      g.fillText(this.phase === 'title' ? 'WILLA' : this.phase === 'shop' ? `${this.save.gold} GOLD` : this.phase === 'pause' ? 'PAUSED' : this.won ? 'YOU WIN' : 'CAUGHT', 512, 110);
+      g.font = font(34); g.fillStyle = '#e5d9ae';
+      g.fillText(this.phase === 'over' ? this.reason : 'Push off floors and walls with your hands. Grip grabs gold, trigger throws a can.', 512, 165, 960);
       items.forEach((it, i) => {
         const on = i === this.menuIndex % items.length, y = 240 + i * 68;
-        if (on) { g.fillStyle = '#ffc13d'; g.fillRect(180, y - 44, 664, 60); }
-        g.fillStyle = on ? '#10201b' : '#eef3e2'; g.font = font(46); g.fillText(it.label, 512, y);
+        if (on) { g.fillStyle = '#f6d75a'; g.fillRect(180, y - 44, 664, 60); }
+        g.fillStyle = on ? '#2b220c' : '#fff8dd'; g.font = font(46); g.fillText(it.label, 512, y);
       });
-      g.font = font(30); g.fillStyle = '#b9c7b4'; g.fillText('Thumbstick to choose, trigger to pick', 512, 745);
+      g.font = font(30); g.fillStyle = '#e5d9ae'; g.fillText('Thumbstick to choose, trigger to pick', 512, 745);
     } else {
       g.font = font(48); const w = Math.min(980, g.measureText(text).width + 60);
-      g.fillStyle = 'rgba(8,20,17,.8)'; g.fillRect(512 - w / 2, 350, w, 76);
-      g.fillStyle = '#eef3e2'; g.fillText(text, 512, 404, 940);
+      g.fillStyle = 'rgba(43,34,12,.8)'; g.fillRect(512 - w / 2, 350, w, 76);
+      g.fillStyle = '#fff8dd'; g.fillText(text, 512, 404, 940);
     }
     P.tex.needsUpdate = true;
   }
@@ -996,9 +1041,10 @@ export class Game {
     this.onHud({
       phase: this.phase, mode: this.mode, night: n, best: read<number>(BEST) ?? 0, gold: this.save.gold, banked: this.banked, quota: this.quota,
       lives: this.save.lives, time: Math.max(0, this.left), carrying: this.held.length, pack: this.packSize, stamina: this.stamina,
-      noise: this.noiseLevel, beat: Math.max(0, this.beatCd) / (26 - this.save.up.chest * 5), bananas: this.bananas,
+      noise: this.noiseLevel, beat: Math.max(0, this.beatCd) / (26 - this.save.up.chest * 5), cans: this.cans,
       home: Math.atan2(Math.sin(this.yaw - bearing), Math.cos(this.yaw - bearing)), homeDist: Math.round(Math.hypot(this.pos.x, this.pos.z)),
-      prompt: this.phase === 'play' && !this.scare ? this.prompt : '', danger: this.danger, hidden: this.hidden, blackout: this.blackout,
+      atComputer: this.atComputer,
+      prompt: (this.phase === 'play' || this.phase === 'title') && !this.scare ? this.prompt : '', danger: this.danger, hidden: this.hidden, blackout: this.blackout,
       crouch: this.crouching, light: this.lightOn, up: { ...this.save.up }, catches: this.catches, won: this.won, reason: this.reason, hurt: this.hurt,
       canContinue: s && s.night > 1 ? s.night : 0, vr: this.renderer.xr.isPresenting,
       newThreat: n === 2 ? 'redeye' : n === 3 ? 'statue' : '',

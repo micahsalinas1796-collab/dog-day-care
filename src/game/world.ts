@@ -15,7 +15,7 @@ export function makeRng(seed: number): Rng {
   };
 }
 
-interface Box { minX: number; maxX: number; minZ: number; maxZ: number; top: number }
+interface Box { minX: number; maxX: number; minZ: number; maxZ: number; top: number; bottom: number }
 interface Room { x: number; z: number; w: number; h: number }
 export interface Lamp { pos: THREE.Vector3; color: THREE.Color; flicker: number }
 
@@ -50,56 +50,51 @@ function grime(g: CanvasRenderingContext2D, r: Rng, n: number, rgb: string, alph
 
 let mats: ReturnType<typeof makeMaterials> | null = null;
 function makeMaterials() {
-  const wallMap = paint(512, (g, r) => {
-    g.fillStyle = '#8b8d80'; g.fillRect(0, 0, 512, 512);
-    grime(g, r, 160, '52,58,48', 0.16, 70);
-    grime(g, r, 100, '190,188,165', 0.1, 50);
-    g.fillStyle = '#2f6a62'; g.fillRect(0, 318, 512, 194);
-    g.fillStyle = '#d6a63c'; g.fillRect(0, 308, 512, 10);
-    grime(g, r, 90, '25,34,28', 0.3, 45);
-    for (let i = 0; i < 45; i++) { // chipped paint showing concrete
-      g.fillStyle = `rgba(140,140,125,${0.4 + r() * 0.5})`;
-      g.beginPath();
-      const x = r() * 512, y = 300 + r() * 200;
-      for (let k = 0; k < 7; k++) g.lineTo(x + (r() - 0.5) * 40, y + (r() - 0.5) * 26);
-      g.fill();
+  const wallMap = paint(512, (g, r) => { // yellowed wallpaper
+    g.fillStyle = '#d3bd63'; g.fillRect(0, 0, 512, 512);
+    for (let x = 0; x < 512; x += 64) {
+      g.fillStyle = 'rgba(158,132,48,.28)'; g.fillRect(x, 0, 32, 512);
+      g.strokeStyle = 'rgba(128,104,34,.42)'; g.lineWidth = 3;
+      for (let y = -10; y < 512; y += 32) {
+        g.beginPath(); g.moveTo(x + 6, y + 18); g.lineTo(x + 16, y + 6); g.lineTo(x + 26, y + 18); g.stroke();
+        g.beginPath(); g.arc(x + 48, y + 14, 2.5, 0, 7); g.stroke();
+      }
     }
-    for (let i = 0; i < 34; i++) { // water streaks
-      const x = r() * 512, l = 80 + r() * 380, q = g.createLinearGradient(0, 0, 0, l);
-      q.addColorStop(0, 'rgba(20,26,20,.5)'); q.addColorStop(1, 'rgba(20,26,20,0)');
-      g.fillStyle = q; g.fillRect(x, 0, 2 + r() * 12, l);
+    grime(g, r, 40, '110,84,24', 0.12, 90);
+    for (let i = 0; i < 9; i++) { // old water marks from the ceiling
+      const x = r() * 512, l = 40 + r() * 130, q = g.createLinearGradient(0, 0, 0, l);
+      q.addColorStop(0, 'rgba(106,78,22,.32)'); q.addColorStop(1, 'rgba(106,78,22,0)');
+      g.fillStyle = q; g.fillRect(x, 0, 6 + r() * 26, l);
     }
-    g.strokeStyle = 'rgba(15,20,16,.75)'; g.lineWidth = 4;
-    g.strokeRect(0, 0, 512, 512);
-    for (const [x, y] of [[40, 40], [472, 40], [40, 270], [472, 270]]) {
-      g.fillStyle = '#33372f'; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill();
-    }
-    const up = g.createLinearGradient(0, 512, 0, 380);
-    up.addColorStop(0, 'rgba(6,10,8,.85)'); up.addColorStop(1, 'rgba(6,10,8,0)');
-    g.fillStyle = up; g.fillRect(0, 380, 512, 132);
-    const dn = g.createLinearGradient(0, 0, 0, 120);
-    dn.addColorStop(0, 'rgba(6,10,8,.75)'); dn.addColorStop(1, 'rgba(6,10,8,0)');
-    g.fillStyle = dn; g.fillRect(0, 0, 512, 120);
+    const up = g.createLinearGradient(0, 486, 0, 400);
+    up.addColorStop(0, 'rgba(70,50,10,.4)'); up.addColorStop(1, 'rgba(70,50,10,0)');
+    g.fillStyle = up; g.fillRect(0, 400, 512, 86);
+    g.fillStyle = '#e9dfb6'; g.fillRect(0, 484, 512, 28);
+    g.fillStyle = 'rgba(80,60,20,.55)'; g.fillRect(0, 482, 512, 3);
+    g.fillStyle = '#e9dfb6'; g.fillRect(0, 0, 512, 12);
+    g.fillStyle = 'rgba(80,60,20,.4)'; g.fillRect(0, 12, 512, 3);
   });
-  const floorMap = paint(512, (g, r) => {
-    g.fillStyle = '#6c6f63'; g.fillRect(0, 0, 512, 512);
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-      const v = 88 + r() * 30;
-      g.fillStyle = `rgb(${v},${v + 4},${v - 8})`; g.fillRect(x * 128 + 2, y * 128 + 2, 124, 124);
+  const floorMap = paint(512, (g, r) => { // damp carpet
+    g.fillStyle = '#a8935a'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 26000; i++) {
+      const v = r();
+      g.fillStyle = v < 0.5 ? `rgba(86,68,30,${0.12 + r() * 0.25})` : `rgba(214,196,140,${0.1 + r() * 0.22})`;
+      g.fillRect(r() * 512, r() * 512, 2, 3);
     }
-    grime(g, r, 200, '30,36,28', 0.22, 60);
-    grime(g, r, 40, '62,92,44', 0.4, 45);
+    grime(g, r, 22, '82,62,24', 0.24, 80);
   });
-  const floorRough = paint(512, (g, r) => {
-    g.fillStyle = '#e2e2e2'; g.fillRect(0, 0, 512, 512);
-    grime(g, r, 26, '30,30,30', 0.85, 90);
-  }, false);
+  const ceilMap = paint(512, (g, r) => {
+    g.fillStyle = '#ded6b4'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(120,108,72,${r() * 0.35})`; g.fillRect(r() * 512, r() * 512, 2, 2); }
+    grime(g, r, 7, '128,96,40', 0.25, 60);
+    g.strokeStyle = '#a89d75'; g.lineWidth = 6;
+    for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 128, 0); g.lineTo(i * 128, 512); g.moveTo(0, i * 128); g.lineTo(512, i * 128); g.stroke(); }
+  });
   return {
-    wall: new THREE.MeshStandardMaterial({ map: wallMap, bumpMap: wallMap, bumpScale: 1.5, roughness: 0.85 }),
-    floor: new THREE.MeshStandardMaterial({ map: floorMap, roughnessMap: floorRough, roughness: 1, vertexColors: true }),
-    ceil: new THREE.MeshStandardMaterial({ map: floorMap, color: 0x59605a, roughness: 1 }),
+    wall: new THREE.MeshStandardMaterial({ map: wallMap, roughness: 0.92 }),
+    floor: new THREE.MeshStandardMaterial({ map: floorMap, bumpMap: floorMap, bumpScale: 1.2, roughness: 1, vertexColors: true }),
+    ceil: new THREE.MeshStandardMaterial({ map: ceilMap, roughness: 1, emissive: 0xffffff, emissiveMap: ceilMap, emissiveIntensity: 0.22 }),
     prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.15 }),
-    leaf: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
 }
@@ -120,7 +115,10 @@ export class World {
   readonly c: number;
   readonly group = new THREE.Group();
   readonly lamps: Lamp[] = [];
-  readonly bushes: THREE.Vector3[] = [];
+  /** Desks a crouching ape fits under. */
+  readonly desks: THREE.Vector3[] = [];
+  /** Set while the player crouches, so they can slip under desks. */
+  ducking = false;
   readonly rooms: Room[] = [];
   readonly crusher = new THREE.Vector3(0, 0, -4.4);
   readonly elevator = new THREE.Vector3(0, 0, 5.6);
@@ -132,7 +130,7 @@ export class World {
   private queue: Int32Array;
   private prev: Int32Array;
 
-  constructor(night: number, private rnd: Rng) {
+  constructor(night: number, private rnd: Rng, private lobby = false) {
     this.n = Math.min(19 + Math.floor(night / 2) * 4, 31);
     const n = this.n;
     this.c = (n - 1) / 2;
@@ -189,12 +187,14 @@ export class World {
       this.rooms.push({ x, z, w, h });
       for (let b = z; b < z + h; b++) for (let a = x; a < x + w; a++) open(a, b);
     }
+    // Knock out a share of the leftover walls: long sight lines, odd pillars, too much floor.
+    for (let z = 1; z < n - 1; z++) for (let x = 1; x < n - 1; x++) if (this.isSolid(x, z) && rnd() < 0.26) open(x, z);
     for (let z = c - 2; z <= c + 2; z++) for (let x = c - 2; x <= c + 2; x++) open(x, z);
     // A ring corridor joins every side, so monsters that avoid the hub can still reach the whole map.
     for (let k = -4; k <= 4; k++) { open(c + k, c - 4); open(c + k, c + 4); open(c - 4, c + k); open(c + 4, c + k); }
     // East and west doors always exist; the crusher and elevator own the other two walls.
-    open(c + 3, c); open(c - 3, c);
-    for (let k = -2; k <= 2; k++) { this.solid[this.id(c + k, c + 3)] = 1; this.solid[this.id(c + k, c - 3)] = 1; }
+    for (let k = -3; k <= 3; k++) for (const e of [-3, 3]) { this.solid[this.id(c + k, c + e)] = 1; this.solid[this.id(c + e, c + k)] = 1; }
+    if (!this.lobby) { open(c + 3, c); open(c - 3, c); }
   }
 
   /** Breadth-first route between two cells. Monsters pass avoidHub so the lit hub stays safe. */
@@ -276,7 +276,7 @@ export class World {
     for (let z = gz - 1; z <= gz + 1; z++) for (let x = gx - 1; x <= gx + 1; x++) {
       const wx = (x - this.c) * CELL, wz = (z - this.c) * CELL;
       if (this.isSolid(x, z)) test(wx - 1.5, wx + 1.5, wz - 1.5, wz + 1.5);
-      else if (crates) for (const b of this.boxes.get(this.id(x, z)) ?? []) if (b.top > feet + 0.3) test(b.minX, b.maxX, b.minZ, b.maxZ);
+      else if (crates) for (const b of this.boxes.get(this.id(x, z)) ?? []) if (b.top > feet + 0.3 && !(b.bottom > 0 && this.ducking)) test(b.minX, b.maxX, b.minZ, b.maxZ);
     }
     return hit;
   }
@@ -301,7 +301,7 @@ export class World {
     for (let z = gz - 1; z <= gz + 1; z++) for (let x = gx - 1; x <= gx + 1; x++) {
       if (x < 0 || z < 0 || x >= this.n || z >= this.n || this.isSolid(x, z)) continue;
       for (const b of this.boxes.get(this.id(x, z)) ?? []) {
-        const qx = Math.max(b.minX, Math.min(p.x, b.maxX)), qy = Math.min(p.y, b.top), qz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
+        const qx = Math.max(b.minX, Math.min(p.x, b.maxX)), qy = Math.max(b.bottom, Math.min(p.y, b.top)), qz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
         const dx = p.x - qx, dy = p.y - qy, dz = p.z - qz, l = Math.hypot(dx, dy, dz);
         if (l >= r) continue;
         hit = true;
@@ -321,15 +321,18 @@ export class World {
     for (let i = 1; i < steps; i++) if (this.isSolid(this.cx(a.x + dx * i / steps), this.cx(a.z + dz * i / steps))) return false;
     return true;
   }
-  hiddenAt(p: THREE.Vector3) { return this.bushes.some(b => Math.hypot(b.x - p.x, b.z - p.z) < 1.25); }
+  hiddenAt(p: THREE.Vector3) { return this.desks.some(b => Math.abs(b.x - p.x) < 1 && Math.abs(b.z - p.z) < 0.8); }
 
   // ---- meshes -------------------------------------------------------------
-  private addBox(x: number, z: number, hw: number, hd: number, top: number) {
+  addBox(x: number, z: number, hw: number, hd: number, top: number, bottom = 0) {
     const k = this.id(this.cx(x), this.cx(z));
     const list = this.boxes.get(k) ?? [];
-    list.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, top });
+    list.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, top, bottom });
     this.boxes.set(k, list);
   }
+
+  /** 0 is normal office light, 1 is full red alarm. */
+  setAlarm(v: number) { mats!.glow.color.setRGB(1, 1 - v * 0.85, 1 - v * 0.92); }
 
   private connectedWithout(k: number) {
     const { n } = this, seen = new Uint8Array(n * n), st = [this.id(this.c, this.c)];
@@ -352,15 +355,9 @@ export class World {
     const wp: number[] = [], wn: number[] = [], wu: number[] = [];
     const fp: number[] = [], fn: number[] = [], fu: number[] = [], fc: number[] = [], cp: number[] = [], cn: number[] = [];
     const props: THREE.BufferGeometry[] = [], glows: THREE.BufferGeometry[] = [];
-    const leaves: { m: THREE.Matrix4; c: THREE.Color }[] = [];
     const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
     const put = (g: THREE.BufferGeometry, col: THREE.ColorRepresentation, sx: number, sy: number, sz: number, mat: THREE.Matrix4, glow = false) =>
       (glow ? glows : props).push(tint(g, col, mat.multiply(new THREE.Matrix4().makeScale(sx, sy, sz))));
-    const leafAt = (x: number, y: number, z: number, s: number, rx: number, ry: number, warm = 0) => {
-      const col = new THREE.Color().setHSL(0.27 + rnd() * 0.08 - warm, 0.5, 0.14 + rnd() * 0.16);
-      leaves.push({ m: at(x, y, z, ry, rx).multiply(new THREE.Matrix4().makeScale(s, s, s)), c: col });
-    };
-
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
       if (this.isSolid(x, z)) continue;
       const wx = (x - c) * CELL, wz = (z - c) * CELL;
@@ -372,7 +369,7 @@ export class World {
           const ex = Math.max(Math.abs(px - dx * CELL) - 1.5, 0), ez = Math.max(Math.abs(pz - dz * CELL) - 1.5, 0);
           d = Math.min(d, Math.hypot(ex, ez));
         }
-        return 0.35 + 0.65 * Math.min(1, d / 1.1);
+        return 0.55 + 0.45 * Math.min(1, d / 0.9);
       };
       for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) {
         const a = -1.5 + i * s, b = -1.5 + j * s;
@@ -389,53 +386,67 @@ export class World {
         for (const [v, u, w] of [[A, 0, 0], [B, 1, 0], [C, 1, 1], [A, 0, 0], [C, 1, 1], [D, 0, 1]] as [number[], number, number][]) {
           wp.push(...v); wn.push(-dx, 0, -dz); wu.push(u, w);
         }
-        if (rnd() < 0.2) { // vines pouring down the wall
-          const vx = ox + tx * (rnd() - 0.5) * 1.4 - dx * 0.07, vz = oz + tz * (rnd() - 0.5) * 1.4 - dz * 0.07, len = 1 + rnd() * 2.2;
-          put(cyl, 0x2c3a1c, 0.018, len, 0.018, at(vx, HEIGHT - len / 2, vz));
-          for (let y = 0; y < len; y += 0.17) leafAt(vx + (rnd() - 0.5) * 0.3, HEIGHT - y, vz + (rnd() - 0.5) * 0.3, 0.16 + rnd() * 0.14, 0.8 + rnd(), rnd() * 6.3);
+      }
+      if (rnd() < 0.05 && !this.hubCell(x, z)) { // wall sockets, because of course
+        const d = DIRS.find(([dx, dz]) => this.isSolid(x + dx, z + dz));
+        if (d) put(box, 0xf1ead0, d[0] ? 0.02 : 0.14, 0.2, d[0] ? 0.14 : 0.02, at(wx + d[0] * 1.49, 0.45, wz + d[1] * 1.49));
+      }
+      const hub = this.hubCell(x, z);
+      if (hub ? Math.abs(x - c) !== 1 && Math.abs(z - c) !== 1 : (x + z) % 2 === 0) {
+        const dead = !hub && rnd() < 0.08;
+        if (!dead) this.lamps.push({ pos: new THREE.Vector3(wx, HEIGHT - 0.5, wz), color: new THREE.Color(0xfff1c4), flicker: !hub && rnd() < 0.14 ? rnd() * 10 + 1 : 0 });
+        put(box, 0xbdb48c, 1.56, 0.05, 0.84, at(wx, HEIGHT - 0.02, wz));
+        if (dead) put(box, 0x8d8768, 1.44, 0.05, 0.72, at(wx, HEIGHT - 0.04, wz));
+        else put(box, new THREE.Color(1.5, 1.42, 1.16), 1.44, 0.05, 0.72, at(wx, HEIGHT - 0.04, wz), true);
+      }
+    }
+
+    // Leftover office furniture: boxes and cabinets to climb, desks to hide under.
+    const spot = (x: number, z: number) => {
+      const k = this.id(x, z);
+      if (this.isSolid(x, z) || this.hubCell(x, z) || this.blocked[k] || !this.connectedWithout(k)) return null;
+      this.blocked[k] = 1;
+      return this.center(x, z);
+    };
+    const carton = (x: number, y: number, z: number, w: number, h: number, ry: number) => {
+      put(box, 0xb98a52, w, h, w, at(x, y + h / 2, z, ry));
+      put(box, 0xd9bd84, w * 1.004, h * 1.004, 0.09, at(x, y + h / 2, z, ry));
+      put(box, 0x8f6737, w * 1.006, 0.02, w * 1.006, at(x, y + h * 0.98, z, ry));
+    };
+    const furnish = (x: number, z: number, kind: number) => {
+      const p = spot(x, z);
+      if (!p) return;
+      if (kind < 0.4) {
+        this.addBox(p.x, p.z, 1.05, 0.7, 0.98, 0.88);
+        this.desks.push(p);
+        put(box, 0x8a5f38, 2.1, 0.07, 1.4, at(p.x, 0.945, p.z));
+        put(box, 0x5f4a35, 2.0, 0.6, 0.04, at(p.x, 0.62, p.z - 0.62));
+        for (const sx of [-1, 1]) put(box, 0x6d533a, 0.06, 0.92, 1.3, at(p.x + sx * 1.0, 0.46, p.z));
+        put(box, 0xd8d0b4, 0.5, 0.4, 0.42, at(p.x - 0.45, 1.19, p.z - 0.2, 0.2));
+        put(box, 0x2a2f2c, 0.4, 0.29, 0.02, at(p.x - 0.408, 1.2, p.z + 0.012, 0.2));
+        put(box, 0xf4efdc, 0.3, 0.02, 0.22, at(p.x + 0.45, 0.99, p.z + 0.2, -0.3));
+      } else if (kind < 0.75) {
+        const h = 0.7 + rnd() * 0.25;
+        this.addBox(p.x, p.z, 0.75, 0.75, h);
+        carton(p.x - 0.36, 0, p.z - 0.36, 0.72, h, 0.04); carton(p.x + 0.38, 0, p.z - 0.34, 0.7, h * 0.92, -0.05);
+        carton(p.x - 0.34, 0, p.z + 0.38, 0.7, h * 0.96, 0.02); carton(p.x + 0.36, 0, p.z + 0.37, 0.72, h, -0.03);
+      } else {
+        this.addBox(p.x, p.z, 0.9, 0.38, 1.35);
+        for (const o of [-0.6, 0, 0.6]) {
+          put(box, 0x77806f, 0.58, 1.35, 0.74, at(p.x + o, 0.675, p.z));
+          for (let i = 0; i < 4; i++) for (const f of [-1, 1]) {
+            put(box, 0x8d9785, 0.52, 0.29, 0.02, at(p.x + o, 0.19 + i * 0.325, p.z + f * 0.375));
+            put(box, 0xd8d8cc, 0.16, 0.03, 0.03, at(p.x + o, 0.24 + i * 0.325, p.z + f * 0.395));
+          }
         }
       }
-      // Ceiling pipes follow the straight corridors.
-      const ew = !this.isSolid(x + 1, z) || !this.isSolid(x - 1, z), ns = !this.isSolid(x, z + 1) || !this.isSolid(x, z - 1);
-      if (ew !== ns) for (const [o, r, col] of [[-1.15, 0.11, 0x7a4a2c], [-0.88, 0.06, 0x55605c]])
-        put(cyl, col, r, CELL, r, ew ? at(wx, HEIGHT - 0.2, wz + o, 0, 0, Math.PI / 2) : at(wx + o, HEIGHT - 0.2, wz, 0, Math.PI / 2));
-      const hub = this.hubCell(x, z);
-      if (!hub && (x + z * 3) % 5 === 0 && rnd() < 0.8) {
-        const color = new THREE.Color(rnd() < 0.7 ? 0xffb04a : 0x5fe0c4);
-        this.lamps.push({ pos: new THREE.Vector3(wx, HEIGHT - 0.35, wz), color, flicker: rnd() < 0.35 ? rnd() * 10 + 1 : 0 });
-        put(box, 0x24282a, 0.9, 0.1, 0.3, at(wx, HEIGHT - 0.06, wz));
-        put(box, color, 0.75, 0.05, 0.16, at(wx, HEIGHT - 0.13, wz), true);
-      }
-    }
-
-    // Crates, barrels and hiding bushes.
-    const bush = (x: number, z: number) => {
-      this.bushes.push(new THREE.Vector3(x, 0, z));
-      for (let i = 0; i < 62; i++) {
-        const a = rnd() * 6.3, d = 0.25 + rnd() * 0.8;
-        leafAt(x + Math.cos(a) * d, 0.1 + rnd() * 1.05, z + Math.sin(a) * d, 0.4 + rnd() * 0.4, -0.5 - rnd() * 0.8, -a + Math.PI / 2, 0.02);
-      }
     };
-    for (const r of this.rooms) {
-      for (let i = 0; i < r.w * r.h * 0.28; i++) {
-        const x = r.x + Math.floor(rnd() * r.w), z = r.z + Math.floor(rnd() * r.h), k = this.id(x, z);
-        if (this.blocked[k] || !this.connectedWithout(k)) continue;
-        this.blocked[k] = 1;
-        const p = this.center(x, z), h = 0.9 + rnd() * 0.9, w = 0.75 + rnd() * 0.25;
-        this.addBox(p.x, p.z, w, w, h);
-        put(box, 0x6b4a2a, w * 2, h, w * 2, at(p.x, h / 2, p.z));
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) put(box, 0x3a2a1a, 0.12, h + 0.03, 0.12, at(p.x + sx * (w - 0.03), h / 2, p.z + sz * (w - 0.03)));
-        for (const y of [0.08, h - 0.05]) { put(box, 0x4c351f, w * 2 + 0.06, 0.13, w * 2 + 0.06, at(p.x, y, p.z)); }
-      }
-      const bx = this.center(r.x + (rnd() < 0.5 ? 0 : r.w - 1), r.z + (rnd() < 0.5 ? 0 : r.h - 1));
-      if (!this.blocked[this.id(this.cx(bx.x), this.cx(bx.z))]) bush(bx.x, bx.z);
-    }
-    for (let i = 0; i < n * 0.6; i++) {
-      const p = this.randomSpot(10);
-      if (!this.bushes.some(b => b.distanceTo(p) < 6)) bush(p.x + (rnd() - 0.5), p.z + (rnd() - 0.5));
+    if (!this.lobby) {
+      for (const r of this.rooms) for (let i = 0; i < r.w * r.h * 0.24; i++) furnish(r.x + Math.floor(rnd() * r.w), r.z + Math.floor(rnd() * r.h), rnd());
+      for (let i = 0; i < n * 1.6; i++) furnish(1 + Math.floor(rnd() * (n - 2)), 1 + Math.floor(rnd() * (n - 2)), rnd() * 0.8);
     }
 
-    this.buildHub(put, leafAt, box, cyl);
+    this.buildHub(put, box, cyl);
 
     const mk = (p: number[], nn: number[], u: number[] | null, col: number[] | null, mat: THREE.Material) => {
       const g = new THREE.BufferGeometry();
@@ -444,31 +455,19 @@ export class World {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(u ?? p.flatMap((_, i) => i % 3 === 0 ? [p[i] / 3, p[i + 2] / 3] : []), 2));
       if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       const mesh = new THREE.Mesh(g, mat);
-      mesh.receiveShadow = true;
       this.group.add(mesh);
       return mesh;
     };
-    mk(wp, wn, wu, null, m.wall).castShadow = true;
+    mk(wp, wn, wu, null, m.wall);
     mk(fp, fn, fu, fc, m.floor);
     mk(cp, cn, null, null, m.ceil);
     const pm = new THREE.Mesh(mergeGeometries(props), m.prop);
-    pm.castShadow = pm.receiveShadow = true;
-    this.group.add(pm, new THREE.Mesh(mergeGeometries(glows), m.glow));
+        this.group.add(pm, new THREE.Mesh(mergeGeometries(glows), m.glow));
 
-    const lg = new THREE.BufferGeometry(); // one folded leaf
-    lg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -0.28, 0.45, 0.08, 0, 0.5, -0.03, 0.28, 0.45, 0.08, 0, 1.05, 0.2], 3));
-    lg.setIndex([0, 2, 1, 0, 3, 2, 1, 2, 4, 2, 3, 4]);
-    lg.computeVertexNormals();
-    const lm = new THREE.InstancedMesh(lg, m.leaf, leaves.length);
-    leaves.forEach((l, i) => { lm.setMatrixAt(i, l.m); lm.setColorAt(i, l.c); });
-    lm.castShadow = true;
-    lm.frustumCulled = false;
-    this.group.add(lm);
   }
 
   private buildHub(
     put: (g: THREE.BufferGeometry, col: THREE.ColorRepresentation, sx: number, sy: number, sz: number, mat: THREE.Matrix4, glow?: boolean) => void,
-    leafAt: (x: number, y: number, z: number, s: number, rx: number, ry: number, warm?: number) => void,
     box: THREE.BufferGeometry, cyl: THREE.BufferGeometry,
   ) {
     // The gold crusher
@@ -492,7 +491,6 @@ export class World {
       }
       const d = new THREE.Mesh(mergeGeometries(teeth), mats!.prop);
       d.position.set(x, 1.55, k - 0.34 + s * 0.68);
-      d.castShadow = true;
       this.drums.push(d);
       this.group.add(d);
     }
@@ -509,15 +507,8 @@ export class World {
     this.elevatorLight.position.set(0, 2.75, e - 0.2);
     this.group.add(this.elevatorLight);
 
-    for (const [a, b] of [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]])
-      for (let i = 0; i < 26; i++) leafAt(a + (rnd01(i, a) - 0.5) * 1.3, rnd01(i, b) * 0.4, b + (rnd01(i, a + b) - 0.5) * 1.3, 0.4 + rnd01(i, 3) * 0.6, -0.4 - rnd01(i, 4) * 0.8, i);
-    for (const [a, b] of [[-4.5, 0], [4.5, 0], [0, -2.2], [0, 3.2]]) {
-      this.lamps.push({ pos: new THREE.Vector3(a, HEIGHT - 0.35, b), color: new THREE.Color(0xffc987), flicker: 0 });
-      put(box, 0x24282a, 1.5, 0.1, 0.4, at(a, HEIGHT - 0.06, b));
-      put(box, 0xffdca8, 1.3, 0.05, 0.24, at(a, HEIGHT - 0.13, b), true);
-    }
-    this.group.add(sign('GOLD IN HERE', this.crusher.x, 3.1, k + 1.03, 0), sign('WAY OUT', 0, 3.2, e - 0.15, Math.PI));
-    const notes = ['NO LOUD VOICES', 'IT CAN HEAR YOU', "DON'T LOOK AWAY", 'HIDE IN THE LEAVES'];
+    this.group.add(sign(this.lobby ? 'WILLA' : 'GOLD IN HERE', this.crusher.x, 3.1, k + 1.03, 0), sign('WAY OUT', 0, 3.2, e - 0.15, Math.PI));
+    const notes = ['NO LOUD VOICES', 'IT CAN HEAR YOU', "DON'T LOOK AWAY", 'HIDE UNDER DESKS'];
     [[-7.44, -4, Math.PI / 2], [7.44, -4, -Math.PI / 2], [-7.44, 4, Math.PI / 2], [7.44, 4, -Math.PI / 2]]
       .forEach(([a, b, r], i) => this.group.add(sign(notes[i], a, 2.2, b, r)));
   }
@@ -532,16 +523,14 @@ export class World {
   }
 }
 
-const rnd01 = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
-
 function sign(text: string, x: number, y: number, z: number, ry: number) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 112;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#d9a02b'; g.fillRect(0, 0, 512, 112);
-  g.strokeStyle = '#191a14'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 92);
-  g.fillStyle = '#191a14'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '400 54px "Saira Stencil One", Impact, sans-serif';
+  g.fillStyle = '#f3ecd0'; g.fillRect(0, 0, 512, 112);
+  g.strokeStyle = '#9c1f14'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 92);
+  g.fillStyle = '#9c1f14'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '400 58px Anton, Impact, sans-serif';
   g.fillText(text, 256, 60, 460);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

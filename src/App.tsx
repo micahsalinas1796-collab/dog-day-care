@@ -6,7 +6,7 @@ import { audio } from './audio/audio';
 
 const THREATS = {
   echo: ['Echo', "Pale, eyeless, and all ears. Creep past it. Don't sprint, don't shout."],
-  redeye: ['Red-Eye', 'Sees you a long way off, further with your lamp on. Break its sight, then crouch in the leaves.'],
+  redeye: ['Red-Eye', 'Sees you a long way off. Get out of its sight, then crouch under a desk.'],
   statue: ['Old Stone', 'Only moves when nobody is watching. Back away and keep it in view.'],
 } as const;
 
@@ -25,7 +25,7 @@ export default function App() {
 
   useEffect(() => {
     let dead = false, timer = 0;
-    const fonts = Promise.all(['400 20px "Saira Stencil One"', '600 20px "Barlow Condensed"'].map(f => document.fonts.load(f))).catch(() => {});
+    const fonts = Promise.all(['400 20px Anton', '600 20px "Barlow Condensed"'].map(f => document.fonts.load(f))).catch(() => {});
     void Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => {
       if (dead) return;
       try {
@@ -56,40 +56,49 @@ export default function App() {
     <main>
       <div ref={host} className="view" />
       {failed && <section className="sheet"><h2>No 3D here</h2><p>This game needs WebGL. Try another browser, or turn on hardware acceleration.</p></section>}
-      {!hud && !failed && <p className="load">Waking the apes…</p>}
+      {!hud && !failed && <p className="load">Turning the lights on…</p>}
 
       {hud && g && <>
-        <div className="vignette" style={{ '--d': hud.phase === 'play' ? hud.danger : 0.15 } as React.CSSProperties} />
+        <div className="vignette" style={{ '--d': hud.phase === 'play' ? hud.danger : 0 } as React.CSSProperties} />
         <div className="blood" style={{ opacity: Math.min(1, hud.hurt) }} />
 
-        {hud.phase === 'title' && !help && (
-          <section className="title">
-            <h1><span>Silverback</span><small>Lights out</small></h1>
-            <p>Steal the gold. Feed the crusher. Stay quiet, because the other gorillas down here aren't friendly.</p>
-            <div className="menu">
+        {hud.phase === 'title' && <>
+          <header>
+            <h1>Willa</h1>
+            <nav>
               {hud.canContinue > 0 && <button className="go" onClick={() => g.start('heist', true)}>Continue night {hud.canContinue}</button>}
-              <button className={hud.canContinue ? '' : 'go'} onClick={() => g.start('heist')}>Start the heist</button>
+              <button className={hud.canContinue ? '' : 'go'} onClick={() => g.start('heist')}>{hud.canContinue ? 'New game' : 'Play'}</button>
               <button onClick={() => g.start('monster')}>Be the monster</button>
+              <button onClick={() => { setHelp(false); g.useComputer('COLOR'); }}>Color</button>
+              <button onClick={() => { setHelp(false); g.useComputer('CODE'); }}>Codes</button>
+              <button onClick={() => { g.useComputer(null); setHelp(!help); }}>How to play</button>
               {vr && <button onClick={() => g.enterVr()}>Play in VR</button>}
-              <button onClick={() => setHelp(true)}>How to play</button>
-            </div>
-            {options}
-            {hud.best > 1 && <p className="note">Your best: night {hud.best}</p>}
-          </section>
-        )}
+            </nav>
+          </header>
+          {!help && !hud.vr && <div className="lobby">
+            {hud.atComputer
+              ? <button className="go leave" onClick={() => g.useComputer(null)}>Step away</button>
+              : <>
+                {hud.prompt ? <button className="go use" onClick={() => g.use()}>{!coarse && <kbd>E</kbd>}{hud.prompt}</button> : !coarse && <p className="tip">WASD to walk, drag to look, click the computer to change your color</p>}
+                {coarse && <TouchPad g={g} h={hud} />}
+              </>}
+          </div>}
+        </>}
 
         {hud.phase === 'title' && help && (
           <section className="sheet">
             <h2>How to play</h2>
-            <p>Find gold, carry it home and walk it into the crusher. Hit the quota, then ride the elevator out. If the lights go out first, home stops being safe.</p>
+            <p>Find gold, carry it home and walk it into the crusher. Hit the quota, then ride the elevator out. When the timer runs out the alarm goes off, and home stops being safe.</p>
             {coarse
               ? <p>Left thumb moves, right thumb looks. Hold Climb against a wall to go up it.</p>
               : <dl>
                 <dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Gallop (loud)</dd><dt>C</dt><dd>Crouch (silent)</dd><dt>Space</dt><dd>Jump, or hold to climb</dd>
-                <dt>E or click</dt><dd>Grab</dd><dt>G or right click</dt><dd>Throw a banana to lure them</dd><dt>Q</dt><dd>Chest beat: stuns, but loud</dd><dt>F</dt><dd>Headlamp</dd>
+                <dt>E or click</dt><dd>Grab</dd><dt>G or right click</dt><dd>Throw a can to lure them</dd><dt>Q</dt><dd>Chest beat: stuns, but loud</dd><dt>F</dt><dd>Headlamp</dd>
               </dl>}
+            <p>Change your color and type codes at the computer in the lobby.</p>
             <p>In VR, open this page in your headset's browser. Push off floors and walls with your hands to run and climb, grip to grab, trigger to throw, and pound your real chest to stun.</p>
             <div className="foes">{Object.values(THREATS).map(([n, t]) => <div key={n}><h3>{n}</h3><p>{t}</p></div>)}</div>
+            {options}
             <button className="go" onClick={() => setHelp(false)}>Got it</button>
           </section>
         )}
@@ -128,7 +137,7 @@ export default function App() {
 
         {hud.phase === 'over' && (
           <section className="sheet thin">
-            <h2>{hud.won ? 'King of the dark' : hud.mode === 'monster' ? 'They got away' : 'Caught for good'}</h2>
+            <h2>{hud.won ? 'King of the Backrooms' : hud.mode === 'monster' ? 'They got away' : 'Caught for good'}</h2>
             <p>{hud.reason}</p>
             <button className="go" onClick={() => g.start(hud.mode)}>Go again</button>
             <button onClick={() => g.showTitle()}>Back to title</button>
@@ -147,10 +156,10 @@ function PlayHud({ h, g }: { h: Hud; g: Game }) {
       <div className="goal">
         <strong>{h.banked.toLocaleString()}<small> / {h.quota.toLocaleString()} gold</small></strong>
         <div className="bar"><i style={{ width: `${Math.min(100, h.banked / h.quota * 100)}%` }} /></div>
-        <span>{heist ? `Night ${h.night}, ${h.lives} ${h.lives === 1 ? 'life' : 'lives'} left` : `Caught ${h.catches} of 8`}</span>
+        <span>{heist ? `Night ${h.night}, ${h.lives} ${h.lives === 1 ? 'life' : 'lives'} left` : `Caught ${h.catches} of 10`}</span>
       </div>
       <div className={`clock ${h.time < 60 ? 'low' : ''}`}>
-        <strong>{h.blackout ? 'Lights out' : clock(h.time)}</strong>
+        <strong>{h.blackout ? 'Alarm!' : clock(h.time)}</strong>
         <span className="home"><svg viewBox="0 0 24 24" style={{ transform: `rotate(${h.home}rad)` }}><path d="M12 2l7 18-7-4-7 4z" /></svg>Home {h.homeDist} m</span>
       </div>
       <button className="pause" aria-label="Pause" onClick={() => g.pause()}><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg></button>
@@ -162,7 +171,7 @@ function PlayHud({ h, g }: { h: Hud; g: Game }) {
         <label>Stamina<div className="bar stam"><i style={{ width: `${h.stamina * 100}%` }} /></div></label>
         {heist && <p>Holding {h.carrying} of {h.pack}</p>}
         {heist && !coarse && <p>{h.beat > 0 ? 'Chest beat recharging' : <><kbd>Q</kbd>Chest beat ready</>}</p>}
-        {heist && !coarse && <p><kbd>G</kbd>{h.bananas} bananas</p>}
+        {heist && !coarse && <p><kbd>G</kbd>{h.cans} cans</p>}
       </div>
       {coarse && <TouchPad g={g} h={h} />}
     </div>
@@ -187,13 +196,13 @@ function TouchPad({ g, h }: { g: Game; h: Hud }) {
     <div className="stick" onPointerDown={e => { id.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); move(e); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <i style={{ transform: `translate(${knob.x * 40}px,${knob.y * 40}px)` }} />
     </div>
-    <div className="pads">
+    {h.phase === 'play' && <div className="pads">
       {heist && <button disabled={h.beat > 0} onPointerDown={() => g.chestBeat()}>Chest beat</button>}
-      {heist && <button disabled={!h.bananas} onPointerDown={() => g.throwBanana()}>Banana {h.bananas}</button>}
+      {heist && <button disabled={!h.cans} onPointerDown={() => g.throwCan()}>Can {h.cans}</button>}
       {heist && <button className={h.crouch ? 'on' : ''} onPointerDown={() => g.toggleCrouch()}>Crouch</button>}
       {heist && <button className={h.light ? 'on' : ''} onPointerDown={() => g.toggleLight()}>Lamp</button>}
       <button onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); g.touch.climb = true; }} onPointerUp={() => { g.touch.climb = false; }} onPointerCancel={() => { g.touch.climb = false; }}>{heist ? 'Climb' : 'Jump'}</button>
       <button className="big" onPointerDown={() => g.use()}>Grab</button>
-    </div>
+    </div>}
   </>;
 }

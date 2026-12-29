@@ -6,5 +6,5 @@ const html = readFileSync(dir + 'index.html', 'utf8')
   .replace(/\s*<script type="module"[^>]*><\/script>/, '')
   .replace(/\s*<link rel="stylesheet"[^>]*>/, () => `\n    <style>${load('.css')}</style>`)
   .replace('</body>', () => `<script type="module">${load('.js').replaceAll('</script', '<\\/script')}</script>\n  </body>`);
-writeFileSync(dir + 'silverback.html', html);
-console.log(`dist/single/silverback.html ${(html.length / 1024).toFixed(0)} KB`);
+writeFileSync(dir + 'willa.html', html);
+console.log(`dist/single/willa.html ${(html.length / 1024).toFixed(0)} KB`);

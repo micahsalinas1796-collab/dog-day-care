@@ -98,7 +98,7 @@ export class Monster extends Walker {
   scatter(t: number) { this.place(this.g.world.randomSpot(20, Math.random)); this.state = 'stun'; this.timer = t; }
 
   update(dt: number) {
-    const g = this.g, p = g.pos, dark = g.blackout, boost = (dark ? 1.18 : 1) * (1 + Math.min(g.night - 1, 8) * 0.02);
+    const g = this.g, p = g.pos, dark = g.blackout, boost = (dark ? 1.18 : 1) * (g.night === 1 ? 0.88 : 1) * (1 + Math.min(g.night - 1, 8) * 0.02);
     const d = Math.hypot(flat(p, this.pos), Math.max(0, p.y - 1.9) * 1.6);
     const reachable = g.vulnerable();
     this.timer -= dt; this.alertGap -= dt;
@@ -114,17 +114,17 @@ export class Monster extends Walker {
       if (frozen) this.vel.set(0, 0, 0);
       else if (reachable) {
         const near = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 34;
-        if (near) { if (this.go(p, 4.3 * boost, dt, !dark) === null) this.wander(dt, 1.6, dark); }
+        if (near) { if (this.go(p, 3.4 * boost, dt, !dark) === null) this.wander(dt, 1.6, dark); }
         else this.wander(dt, 2, dark);
       } else this.wander(dt, 1.6, dark);
     } else {
       if (this.kind === 'redeye') this.look(dt, d, reachable);
       if (this.state === 'chase') {
         if (!reachable) { this.newRoam(); }
-        else if (this.go(p, 5.15 * boost, dt, !dark) === null) this.newRoam();
+        else if (this.go(p, 4.75 * boost, dt, !dark) === null) this.newRoam();
         this.ape.pose = d < 3 ? 'grab' : 'walk';
       } else if (this.state === 'search') {
-        const r = this.go(this.target, (this.kind === 'echo' ? 5.5 : 3.6) * boost, dt, !dark);
+        const r = this.go(this.target, (this.kind === 'echo' ? 4.9 : 3.4) * boost, dt, !dark);
         if (r === null) this.newRoam();
         else if (r) { this.yaw += Math.sin(g.time * 2.4) * dt * 2.6; if (this.timer <= 0) this.newRoam(); }
         else this.timer = Math.max(this.timer, 2.5);
@@ -148,10 +148,10 @@ export class Monster extends Walker {
     const g = this.g, p = g.pos;
     const bearing = Math.atan2(p.x - this.pos.x, p.z - this.pos.z) - this.yaw;
     const inFront = Math.cos(bearing) > 0.35 || d < 2.2;
-    const range = (g.crouching ? 8 : 13) + (g.lightOn ? 6 : 0);
+    const range = (g.crouching ? 6 : 11) + (g.lightOn ? 4 : 0);
     const seen = reachable && !g.hidden && inFront && d < range && g.world.sees(this.pos, p);
     if (seen) {
-      if (this.state !== 'chase') { g.sfxAt('roar', this.pos, 1, 40); g.toast('Red-Eye sees you. Run, then hide in the leaves.', 'bad'); }
+      if (this.state !== 'chase') { g.sfxAt('roar', this.pos, 1, 40); g.toast('Red-Eye sees you. Run, then hide under a desk.', 'bad'); }
       this.state = 'chase'; this.lost = 0; this.target.copy(p);
     } else if (this.state === 'chase') {
       this.lost += dt;
@@ -194,13 +194,13 @@ export class Mate extends Walker {
       return;
     }
     const hunted = g.mode === 'monster', safe = g.world.inHub(this.pos);
-    const threat = threats.find(t => flat(t, this.pos) < (hunted ? 9 : 7) && g.world.sees(t, this.pos));
+    const threat = threats.find(t => flat(t, this.pos) < (hunted ? 8 : 7) && g.world.sees(t, this.pos));
     if (threat && !safe && this.state !== 'flee') {
       this.state = 'flee'; this.wait = 3;
       g.sfxAt('whoop', this.pos, 0.9, 30);
       this.away.copy(this.escape(threat));
     }
-    const run = hunted ? 4.6 : 3.9;
+    const run = hunted ? 4.5 : 3.9;
     this.ape.pose = this.carrying ? 'carry' : 'walk';
     if (this.state === 'flee') {
       this.wait -= dt;
@@ -218,10 +218,10 @@ export class Mate extends Walker {
       }
     } else if (this.state === 'seek') {
       if (!this.want || this.want.gone) { this.want = null; this.state = 'idle'; this.wait = 0.5; }
-      else if (this.go(this.want.pos, hunted ? 3.4 : 2.5, dt) !== false) {
+      else if (this.go(this.want.pos, hunted ? 2.8 : 2.5, dt) !== false) {
         this.want.take(); this.carrying = this.want; this.want = null; this.state = 'home';
       }
-    } else if (this.go(g.world.crusher, hunted ? 3.2 : 2.5, dt) !== false) {
+    } else if (this.go(g.world.crusher, hunted ? 2.7 : 2.5, dt) !== false) {
       if (this.carrying) { g.bank(this.carrying.value, this.name); this.carrying = null; }
       this.state = 'idle'; this.wait = hunted ? 2 + Math.random() * 3 : 16 + Math.random() * 12;
     }
