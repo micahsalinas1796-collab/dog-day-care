@@ -1,411 +1,199 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent as RPointerEvent } from 'react';
+import { Game, UPGRADES, clock } from './game/game';
+import type { Hud, Tone } from './game/game';
+import { audio } from './audio/audio';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { DaycareEngine } from './game/engine';
-import { DaycareRenderer } from './game/renderer';
-import { sound } from './audio/soundManager';
-import { GameScreen, Dog, DaySummary } from './types/game';
-import { TitleScreen } from './components/TitleScreen';
-import { GameHUD } from './components/GameHUD';
-import { PauseModal } from './components/PauseModal';
-import { DaySummaryModal } from './components/DaySummaryModal';
-import { UpgradesModal } from './components/UpgradesModal';
-import { DogDetailModal } from './components/DogDetailModal';
+const THREATS = {
+  echo: ['Echo', "Pale, eyeless, and all ears. Creep past it. Don't sprint, don't shout."],
+  redeye: ['Red-Eye', 'Sees you a long way off, further with your lamp on. Break its sight, then crouch in the leaves.'],
+  statue: ['Old Stone', 'Only moves when nobody is watching. Back away and keep it in view.'],
+} as const;
+
+const coarse = matchMedia('(pointer: coarse)').matches;
 
 export default function App() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<DaycareEngine | null>(null);
-  const rendererRef = useRef<DaycareRenderer | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
-  const lastTimeRef = useRef<number>(0);
+  const host = useRef<HTMLDivElement>(null);
+  const game = useRef<Game | null>(null);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; tone: Tone } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [vr, setVr] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [mic, setMic] = useState<'off' | 'on' | 'blocked'>('off');
+  const [muted, setMuted] = useState(false);
 
-  // High-level UI states
-  const [screen, setScreen] = useState<GameScreen>('TITLE');
-  const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [musicMuted, setMusicMuted] = useState<boolean>(false);
-  const [selectedDog, setSelectedDog] = useState<Dog | null>(null);
-  const [daySummary, setDaySummary] = useState<DaySummary | null>(null);
-
-  // Reactive stats slice for HUD updates (polled at 5Hz to avoid 60fps React churn)
-  const [hudStats, setHudStats] = useState({
-    day: 1,
-    timeOfDay: 0,
-    coins: 150,
-    reputation: 5.0,
-    totalDogsCared: 0,
-    activeDogs: 0,
-  });
-
-  // Initialize Engine
   useEffect(() => {
-    const engine = new DaycareEngine();
-    engineRef.current = engine;
-
-    return () => {
-      sound.stopMusic();
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
+    let dead = false, timer = 0;
+    const fonts = Promise.all(['400 20px "Saira Stencil One"', '600 20px "Barlow Condensed"'].map(f => document.fonts.load(f))).catch(() => {});
+    void Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => {
+      if (dead) return;
+      try {
+        game.current = new Game(host.current!, setHud, (text, tone) => {
+          setToast({ id: Math.random(), text, tone });
+          clearTimeout(timer);
+          timer = window.setTimeout(() => setToast(null), 4200);
+        });
+        if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game.current;
+      } catch (e) { console.error(e); setFailed(true); }
+    });
+    navigator.xr?.isSessionSupported('immersive-vr').then(setVr).catch(() => {});
+    return () => { dead = true; clearTimeout(timer); game.current?.dispose(); game.current = null; };
   }, []);
 
-  // Initialize Canvas & 60fps Game Loop
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !engineRef.current) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const renderer = new DaycareRenderer(ctx);
-    rendererRef.current = renderer;
-
-    const handleResize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-
-      ctx.resetTransform?.();
-      ctx.scale(dpr, dpr);
-      renderer.resize(width, height);
-    };
-
-    handleResize();
-    window.addEventListener('resize', handleResize);
-
-    // Main 60fps Loop
-    let lastTime = performance.now();
-    lastTimeRef.current = lastTime;
-
-    const gameLoop = (time: number) => {
-      const rawDt = (time - lastTime) / 1000;
-      lastTime = time;
-      const dt = Math.min(rawDt, 0.05); // Clamped delta time for smooth simulation
-
-      const engine = engineRef.current;
-      if (engine) {
-        // Update physics and behavior
-        engine.update(dt);
-
-        // Check if day completed
-        const summary = engine.getDaySummary();
-        if (summary && screen === 'PLAYING') {
-          setDaySummary(summary);
-          setScreen('DAY_SUMMARY');
-        }
-
-        // Render scene
-        renderer.render(
-          engine.caretaker,
-          engine.dogs,
-          engine.stations,
-          engine.balls,
-          engine.poops,
-          engine.particles,
-          engine.hoveredStationId,
-          engine.hoveredDogId,
-          engine.selectedDogId,
-          engine.targetClick
-        );
-      }
-
-      animationFrameRef.current = requestAnimationFrame(gameLoop);
-    };
-
-    animationFrameRef.current = requestAnimationFrame(gameLoop);
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [screen]);
-
-  // Periodic HUD state sync timer (every 150ms)
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      const engine = engineRef.current;
-      if (!engine) return;
-
-      setHudStats({
-        day: engine.stats.day,
-        timeOfDay: engine.stats.timeOfDay,
-        coins: engine.stats.coins,
-        reputation: engine.stats.reputation,
-        totalDogsCared: engine.stats.totalDogsCared,
-        activeDogs: engine.dogs.length,
-      });
-
-      // Keep selected dog synced
-      if (engine.selectedDogId) {
-        const found = engine.dogs.find((d) => d.id === engine.selectedDogId);
-        setSelectedDog(found || null);
-      } else {
-        setSelectedDog(null);
-      }
-    }, 150);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  // Keyboard Event Handlers
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-
-      if (e.code === 'Escape') {
-        if (screen === 'PLAYING') {
-          engine.stats.isPaused = true;
-          setScreen('PAUSED');
-        } else if (screen === 'PAUSED') {
-          engine.stats.isPaused = false;
-          setScreen('PLAYING');
-        }
-        return;
-      }
-
-      if (screen === 'PLAYING') {
-        engine.handleKeyDown(e.key);
-      }
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      const engine = engineRef.current;
-      if (engine && screen === 'PLAYING') {
-        engine.handleKeyUp(e.key);
-      }
-    };
-
-    const handleBlur = () => {
-      const engine = engineRef.current;
-      if (engine) {
-        ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].forEach((k) =>
-          engine.handleKeyUp(k)
-        );
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [screen]);
-
-  // Mouse / Touch Canvas Input Handlers
-  const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    const engine = engineRef.current;
-    if (!canvas || !engine) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
-
-    // Convert screen coordinates to in-game 1200x800 coordinate space
-    const width = rect.width;
-    const height = rect.height;
-    const scaleX = width / 1200;
-    const scaleY = height / 800;
-    const scale = Math.min(scaleX, scaleY);
-    const offsetX = (width - 1200 * scale) / 2;
-    const offsetY = (height - 800 * scale) / 2;
-
-    const gameX = (clickX - offsetX) / scale;
-    const gameY = (clickY - offsetY) / scale;
-
-    if (screen === 'PLAYING') {
-      engine.setClickTarget(gameX, gameY);
-    }
-  }, [screen]);
-
-  // Audio Toggles
-  const handleToggleMute = useCallback(() => {
-    const muted = sound.toggleMute();
-    setIsMuted(muted);
-  }, []);
-
-  const handleToggleMusic = useCallback(() => {
-    const musicActive = sound.toggleMusic();
-    setMusicMuted(!musicActive);
-  }, []);
-
-  // Start Daycare from Title Screen
-  const handleStartGame = useCallback(() => {
-    sound.startMusic();
-    const engine = engineRef.current;
-    if (engine) {
-      engine.stats.isPaused = false;
-    }
-    setScreen('PLAYING');
-  }, []);
-
-  // Pause Controls
-  const handleResume = useCallback(() => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.stats.isPaused = false;
-    }
-    setScreen('PLAYING');
-  }, []);
-
-  const handleRestartDay = useCallback(() => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.startDay(engine.stats.day);
-      engine.stats.isPaused = false;
-    }
-    setScreen('PLAYING');
-  }, []);
-
-  // End of Day & Next Day Controls
-  const handleNextDay = useCallback(() => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.startDay(engine.stats.day + 1);
-      engine.stats.isPaused = false;
-    }
-    setDaySummary(null);
-    setScreen('PLAYING');
-  }, []);
-
-  // Upgrades
-  const handleBuyUpgrade = useCallback((upgradeId: string) => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.purchaseUpgrade(upgradeId);
-    }
-  }, []);
-
-  // Dog Detail Inspector Actions
-  const handlePetDog = useCallback((dog: Dog) => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.interactWithDog(dog);
-    }
-  }, []);
-
-  const handleGiveTreatDog = useCallback((dog: Dog) => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.caretaker.holdingItem = 'treat';
-      engine.interactWithDog(dog);
-    }
-  }, []);
-
-  const handlePlayFetchDog = useCallback((dog: Dog) => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.throwTennisBall(engine.caretaker.x, engine.caretaker.y, dog.x + 100, dog.y);
-    }
-  }, []);
-
-  return (
-    <div className="relative w-full h-full bg-[#1e1b18] overflow-hidden select-none">
-      {/* 60fps Isolated HTML5 Canvas Viewport */}
-      <canvas
-        ref={canvasRef}
-        onPointerDown={handleCanvasPointerDown}
-        className="absolute inset-0 block w-full h-full cursor-crosshair"
-      />
-
-      {/* Screen: Title Menu */}
-      {screen === 'TITLE' && (
-        <TitleScreen
-          onStart={handleStartGame}
-          isMuted={isMuted}
-          onToggleMute={handleToggleMute}
-        />
-      )}
-
-      {/* Screen: Playing HUD */}
-      {screen === 'PLAYING' && engineRef.current && (
-        <>
-          <GameHUD
-            stats={engineRef.current.stats}
-            caretaker={engineRef.current.caretaker}
-            dogs={engineRef.current.dogs}
-            poops={engineRef.current.poops}
-            isMuted={isMuted}
-            onToggleMute={handleToggleMute}
-            onPause={() => {
-              if (engineRef.current) engineRef.current.stats.isPaused = true;
-              setScreen('PAUSED');
-            }}
-            onSelectTool={(tool) => {
-              if (engineRef.current) engineRef.current.caretaker.holdingItem = tool;
-            }}
-            onWhistle={() => {
-              if (engineRef.current) engineRef.current.whistleDogs();
-            }}
-          />
-
-          {/* Dog Detail Inspector Card */}
-          {selectedDog && (
-            <DogDetailModal
-              dog={selectedDog}
-              onClose={() => {
-                if (engineRef.current) engineRef.current.selectedDogId = null;
-                setSelectedDog(null);
-              }}
-              onPet={handlePetDog}
-              onGiveTreat={handleGiveTreatDog}
-              onPlayFetch={handlePlayFetchDog}
-            />
-          )}
-        </>
-      )}
-
-      {/* Screen: Paused Modal */}
-      {screen === 'PAUSED' && (
-        <PauseModal
-          onResume={handleResume}
-          onRestartDay={handleRestartDay}
-          isMuted={isMuted}
-          onToggleMute={handleToggleMute}
-          musicMuted={musicMuted}
-          onToggleMusic={handleToggleMusic}
-        />
-      )}
-
-      {/* Screen: Day Summary Modal */}
-      {screen === 'DAY_SUMMARY' && daySummary && (
-        <DaySummaryModal
-          summary={daySummary}
-          onNextDay={handleNextDay}
-          onOpenUpgrades={() => setScreen('UPGRADES')}
-        />
-      )}
-
-      {/* Screen: Upgrades Shop Modal */}
-      {screen === 'UPGRADES' && engineRef.current && (
-        <UpgradesModal
-          upgrades={engineRef.current.upgrades}
-          coins={hudStats.coins}
-          onBuyUpgrade={handleBuyUpgrade}
-          onClose={() => {
-            if (daySummary) {
-              setScreen('DAY_SUMMARY');
-            } else {
-              setScreen('PLAYING');
-            }
-          }}
-        />
-      )}
+  const g = game.current;
+  const toggleMic = async () => {
+    if (mic === 'on') { audio.disableMic(); setMic('off'); } else setMic(await audio.enableMic() ? 'on' : 'blocked');
+  };
+  const options = (
+    <div className="row small">
+      <button className="quiet" onClick={() => { audio.start(); audio.setMuted(!muted); setMuted(!muted); }}>{muted ? 'Sound is off' : 'Sound is on'}</button>
+      <button className="quiet" onClick={toggleMic}>{mic === 'on' ? 'Mic is on: they hear you' : mic === 'blocked' ? 'Mic is blocked here' : 'Let them hear your mic'}</button>
     </div>
   );
+
+  return (
+    <main>
+      <div ref={host} className="view" />
+      {failed && <section className="sheet"><h2>No 3D here</h2><p>This game needs WebGL. Try another browser, or turn on hardware acceleration.</p></section>}
+      {!hud && !failed && <p className="load">Waking the apes…</p>}
+
+      {hud && g && <>
+        <div className="vignette" style={{ '--d': hud.phase === 'play' ? hud.danger : 0.15 } as React.CSSProperties} />
+        <div className="blood" style={{ opacity: Math.min(1, hud.hurt) }} />
+
+        {hud.phase === 'title' && !help && (
+          <section className="title">
+            <h1><span>Silverback</span><small>Lights out</small></h1>
+            <p>Steal the gold. Feed the crusher. Stay quiet, because the other gorillas down here aren't friendly.</p>
+            <div className="menu">
+              {hud.canContinue > 0 && <button className="go" onClick={() => g.start('heist', true)}>Continue night {hud.canContinue}</button>}
+              <button className={hud.canContinue ? '' : 'go'} onClick={() => g.start('heist')}>Start the heist</button>
+              <button onClick={() => g.start('monster')}>Be the monster</button>
+              {vr && <button onClick={() => g.enterVr()}>Play in VR</button>}
+              <button onClick={() => setHelp(true)}>How to play</button>
+            </div>
+            {options}
+            {hud.best > 1 && <p className="note">Your best: night {hud.best}</p>}
+          </section>
+        )}
+
+        {hud.phase === 'title' && help && (
+          <section className="sheet">
+            <h2>How to play</h2>
+            <p>Find gold, carry it home and walk it into the crusher. Hit the quota, then ride the elevator out. If the lights go out first, home stops being safe.</p>
+            {coarse
+              ? <p>Left thumb moves, right thumb looks. Hold Climb against a wall to go up it.</p>
+              : <dl>
+                <dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Gallop (loud)</dd><dt>C</dt><dd>Crouch (silent)</dd><dt>Space</dt><dd>Jump, or hold to climb</dd>
+                <dt>E or click</dt><dd>Grab</dd><dt>G or right click</dt><dd>Throw a banana to lure them</dd><dt>Q</dt><dd>Chest beat: stuns, but loud</dd><dt>F</dt><dd>Headlamp</dd>
+              </dl>}
+            <p>In VR, open this page in your headset's browser. Push off floors and walls with your hands to run and climb, grip to grab, trigger to throw, and pound your real chest to stun.</p>
+            <div className="foes">{Object.values(THREATS).map(([n, t]) => <div key={n}><h3>{n}</h3><p>{t}</p></div>)}</div>
+            <button className="go" onClick={() => setHelp(false)}>Got it</button>
+          </section>
+        )}
+
+        {hud.phase === 'play' && !hud.vr && <PlayHud h={hud} g={g} />}
+
+        {hud.phase === 'pause' && (
+          <section className="sheet thin">
+            <h2>Paused</h2>
+            <button className="go" onClick={() => g.resume()}>Keep going</button>
+            <button onClick={() => g.showTitle()}>Quit to title</button>
+            {options}
+          </section>
+        )}
+
+        {hud.phase === 'shop' && (
+          <section className="sheet">
+            <h2>You made it out</h2>
+            <p>You crushed {hud.banked.toLocaleString()} gold. You have <b>{hud.gold.toLocaleString()}</b> to spend before night {hud.night}.</p>
+            <div className="shop">
+              {UPGRADES.map(u => {
+                const lv = hud.up[u.id], full = u.id === 'heart' ? hud.lives >= 3 : lv >= u.max, cost = g.price(u.id);
+                return (
+                  <button key={u.id} disabled={full || hud.gold < cost} onClick={() => g.buy(u.id)}>
+                    <strong>{u.name}</strong><span>{u.text}</span>
+                    <em>{full ? (u.id === 'heart' ? 'All 3 lives left' : 'Maxed out') : `${cost} gold`}</em>
+                    {u.id !== 'heart' && <i>{Array.from({ length: u.max }, (_, i) => <b key={i} className={i < lv ? 'on' : ''} />)}</i>}
+                  </button>
+                );
+              })}
+            </div>
+            {hud.newThreat && <p className="warn"><b>New tonight: {THREATS[hud.newThreat as 'redeye'][0]}.</b> {THREATS[hud.newThreat as 'redeye'][1]}</p>}
+            <button className="go" onClick={() => g.nextNight()}>Start night {hud.night}</button>
+          </section>
+        )}
+
+        {hud.phase === 'over' && (
+          <section className="sheet thin">
+            <h2>{hud.won ? 'King of the dark' : hud.mode === 'monster' ? 'They got away' : 'Caught for good'}</h2>
+            <p>{hud.reason}</p>
+            <button className="go" onClick={() => g.start(hud.mode)}>Go again</button>
+            <button onClick={() => g.showTitle()}>Back to title</button>
+          </section>
+        )}
+        {toast && hud.phase === 'play' && !hud.vr && <p key={toast.id} className={`toast ${toast.tone}`} role="status">{toast.text}</p>}
+      </>}
+    </main>
+  );
+}
+
+function PlayHud({ h, g }: { h: Hud; g: Game }) {
+  const heist = h.mode === 'heist';
+  return (
+    <div className="hud">
+      <div className="goal">
+        <strong>{h.banked.toLocaleString()}<small> / {h.quota.toLocaleString()} gold</small></strong>
+        <div className="bar"><i style={{ width: `${Math.min(100, h.banked / h.quota * 100)}%` }} /></div>
+        <span>{heist ? `Night ${h.night}, ${h.lives} ${h.lives === 1 ? 'life' : 'lives'} left` : `Caught ${h.catches} of 8`}</span>
+      </div>
+      <div className={`clock ${h.time < 60 ? 'low' : ''}`}>
+        <strong>{h.blackout ? 'Lights out' : clock(h.time)}</strong>
+        <span className="home"><svg viewBox="0 0 24 24" style={{ transform: `rotate(${h.home}rad)` }}><path d="M12 2l7 18-7-4-7 4z" /></svg>Home {h.homeDist} m</span>
+      </div>
+      <button className="pause" aria-label="Pause" onClick={() => g.pause()}><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg></button>
+      <div className="cross" />
+      {h.prompt && <p className="prompt">{!coarse && !/full|needs/.test(h.prompt) && <kbd>E</kbd>}{h.prompt}</p>}
+      {h.hidden && <p className="hid">Hidden</p>}
+      <div className="meters">
+        {heist && <label>Noise<div className="bar noise"><i style={{ width: `${h.noise * 100}%` }} /></div></label>}
+        <label>Stamina<div className="bar stam"><i style={{ width: `${h.stamina * 100}%` }} /></div></label>
+        {heist && <p>Holding {h.carrying} of {h.pack}</p>}
+        {heist && !coarse && <p>{h.beat > 0 ? 'Chest beat recharging' : <><kbd>Q</kbd>Chest beat ready</>}</p>}
+        {heist && !coarse && <p><kbd>G</kbd>{h.bananas} bananas</p>}
+      </div>
+      {coarse && <TouchPad g={g} h={h} />}
+    </div>
+  );
+}
+
+function TouchPad({ g, h }: { g: Game; h: Hud }) {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const id = useRef(-1);
+  const move = (e: RPointerEvent<HTMLDivElement>) => {
+    if (e.pointerId !== id.current) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    let x = (e.clientX - r.left - r.width / 2) / 48, y = (e.clientY - r.top - r.height / 2) / 48;
+    const l = Math.hypot(x, y);
+    g.touch.sprint = l > 1.35; // push past the ring to gallop
+    if (l > 1) { x /= l; y /= l; }
+    g.touch.x = x; g.touch.y = y; setKnob({ x, y });
+  };
+  const end = () => { id.current = -1; g.touch.x = g.touch.y = 0; g.touch.sprint = false; setKnob({ x: 0, y: 0 }); };
+  const heist = h.mode === 'heist';
+  return <>
+    <div className="stick" onPointerDown={e => { id.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); move(e); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+      <i style={{ transform: `translate(${knob.x * 40}px,${knob.y * 40}px)` }} />
+    </div>
+    <div className="pads">
+      {heist && <button disabled={h.beat > 0} onPointerDown={() => g.chestBeat()}>Chest beat</button>}
+      {heist && <button disabled={!h.bananas} onPointerDown={() => g.throwBanana()}>Banana {h.bananas}</button>}
+      {heist && <button className={h.crouch ? 'on' : ''} onPointerDown={() => g.toggleCrouch()}>Crouch</button>}
+      {heist && <button className={h.light ? 'on' : ''} onPointerDown={() => g.toggleLight()}>Lamp</button>}
+      <button onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); g.touch.climb = true; }} onPointerUp={() => { g.touch.climb = false; }} onPointerCancel={() => { g.touch.climb = false; }}>{heist ? 'Climb' : 'Jump'}</button>
+      <button className="big" onPointerDown={() => g.use()}>Grab</button>
+    </div>
+  </>;
 }

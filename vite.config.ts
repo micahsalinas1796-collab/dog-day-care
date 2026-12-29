@@ -1,11 +1,12 @@
-import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react()],
+    // The single-page build carries its fonts inside the CSS.
+    build: {assetsInlineLimit: mode === 'single' ? 1e6 : 4096, chunkSizeWarningLimit: 1200, outDir: mode === 'single' ? 'dist/single' : 'dist'},
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
