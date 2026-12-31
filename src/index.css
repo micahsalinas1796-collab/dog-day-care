@@ -17,7 +17,9 @@ body { background: var(--night); color: var(--ink); font: 500 19px/1.4 "Barlow C
 main { position: relative; }
 p, h1, h2, h3, dl, dd { margin: 0; }
 .view, .view canvas { position: absolute; inset: 0; display: block; touch-action: none; }
-.load { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; }
+.loading { display: grid; gap: 6px; max-width: 330px; font-weight: 600; }
+.loading .bar { background: rgb(43 34 12 / .2); }
+.loading .bar i { background: var(--red); transition: width .25s; }
 .vignette, .blood { position: absolute; inset: 0; pointer-events: none; }
 .vignette { box-shadow: inset 0 0 calc(var(--d) * 200px) rgb(150 12 0 / calc(var(--d) * .8)); }
 .blood { background: #2a0200; }

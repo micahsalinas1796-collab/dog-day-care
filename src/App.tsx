@@ -4,6 +4,7 @@ import { Game, UPGRADES, clock } from './game/game';
 import type { Hud, Tone } from './game/game';
 import { me, store } from './game/computer';
 import { MAX_PLAYERS, cleanName } from './game/net';
+import { prepareApes } from './game/gorilla';
 import { audio } from './audio/audio';
 
 const THREATS = {
@@ -19,7 +20,9 @@ export default function App() {
   const game = useRef<Game | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string; tone: Tone } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'' | 'start' | 'stopped'>('');
+  const [progress, setProgress] = useState(0);
+  const [queued, setQueued] = useState<{ run: (g: Game) => void } | null>(null);
   const [vr, setVr] = useState(false);
   const [page, setPage] = useState<'main' | 'friends' | 'help'>('main');
   const [mic, setMic] = useState<'off' | 'on' | 'blocked'>('off');
@@ -27,23 +30,34 @@ export default function App() {
 
   useEffect(() => {
     let dead = false, timer = 0;
-    const fonts = Promise.all(['400 20px Anton', '600 20px "Barlow Condensed"'].map(f => document.fonts.load(f))).catch(() => {});
-    void Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => {
+    (window as unknown as { willaStarted: boolean }).willaStarted = true;
+    const boot = async () => {
+      // Fonts are only decoration here, so never let them hold up the game.
+      const fonts = Promise.all(['400 20px Anton', '600 20px "Barlow Condensed"'].map(f => document.fonts?.load(f))).catch(() => {});
+      await new Promise(r => setTimeout(r, 60)); // paint the menu before the heavy work starts
+      await prepareApes(p => { if (!dead) setProgress(p * 0.8); });
+      await Promise.race([fonts, new Promise(r => setTimeout(r, 1000))]);
       if (dead) return;
-      try {
-        game.current = new Game(host.current!, setHud, (text, tone) => {
-          setToast({ id: Math.random(), text, tone });
-          clearTimeout(timer);
-          timer = window.setTimeout(() => setToast(null), 4200);
-        });
-        if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game.current;
-      } catch (e) { console.error(e); setFailed(true); }
-    });
-    navigator.xr?.isSessionSupported('immersive-vr').then(setVr).catch(() => {});
+      const made = game.current = new Game(host.current!, setHud, (text, tone) => {
+        setToast({ id: Math.random(), text, tone });
+        clearTimeout(timer);
+        timer = window.setTimeout(() => setToast(null), 4200);
+      }, () => setFailed('stopped'));
+      await made.ready;
+      if (dead) return;
+      setProgress(1);
+      if (import.meta.env.DEV) (window as unknown as { game: Game }).game = made;
+    };
+    boot().catch(e => { console.error(e); if (!dead) setFailed('start'); });
+    navigator.xr?.isSessionSupported?.('immersive-vr').then(setVr).catch(() => {});
     return () => { dead = true; clearTimeout(timer); game.current?.dispose(); game.current = null; };
   }, []);
 
   const g = game.current;
+  const ready = progress === 1 && !!g && !!hud;
+  /** The menu works straight away: a button pressed early runs as soon as the game is ready. */
+  const act = (run: (g: Game) => void) => { audio.start(); if (ready) run(g!); else setQueued({ run }); };
+  useEffect(() => { if (ready && queued) { setQueued(null); queued.run(g!); } }, [ready, queued]);
   const toggleMic = async () => {
     if (mic === 'on') { audio.disableMic(); setMic('off'); } else setMic(await audio.enableMic() ? 'on' : 'blocked');
   };
@@ -57,32 +71,58 @@ export default function App() {
   return (
     <main>
       <div ref={host} className="view" />
-      {failed && <section className="sheet"><h2>No 3D here</h2><p>This game needs WebGL. Try another browser, or turn on hardware acceleration.</p></section>}
-      {!hud && !failed && <p className="load">Turning the lights on…</p>}
+      {failed && <section className="sheet thin" style={{ zIndex: 5 }}>
+        <h2>{failed === 'start' ? "Willa can't start here" : 'The picture stopped'}</h2>
+        <p>{failed === 'start' ? "This browser couldn't open the 3D view. If you opened the link inside another app, open it in Safari or Chrome instead." : 'Your phone or computer ran out of room for the 3D view. Close other apps or tabs, then reload.'}</p>
+        <button className="go" onClick={() => location.reload()}>Reload</button>
+      </section>}
+
+      {(!hud || (hud.phase === 'title' && hud.menu && !hud.vr)) && page !== 'help' && (
+        <section className="menu">
+          <h1>Willa</h1>
+          {!ready && !failed && <div className="loading" role="status">
+            <span>{queued ? 'Starting as soon as it loads…' : 'Loading the Backrooms…'}</span>
+            <div className="bar"><i style={{ width: `${Math.max(4, progress * 100)}%` }} /></div>
+          </div>}
+          {page === 'main' && <nav>
+            {!!hud?.canContinue && <button className="go" onClick={() => act(g => g.start('heist', true))}>Continue night {hud.canContinue}</button>}
+            <button className={hud?.canContinue ? '' : 'go'} onClick={() => act(g => g.start('heist'))}>{hud?.canContinue ? 'New solo game' : 'Play solo'}</button>
+            <button onClick={() => setPage('friends')}>Play with friends</button>
+            <button onClick={() => act(g => g.start('monster'))}>Be the monster</button>
+            <button onClick={() => act(g => g.useComputer('COLOR'))}>Color and codes</button>
+            <button onClick={() => act(g => g.setMenu(false))}>Walk the lobby</button>
+            <button onClick={() => setPage('help')}>How to play</button>
+            <ShareTag hidden><button>Invite friends</button></ShareTag>
+            {vr && <button onClick={() => { if (ready) void g!.enterVr(); }}>Play in VR</button>}
+          </nav>}
+          {page === 'main' && options}
+          {page === 'main' && !!hud && hud.best > 1 && <p>Your best: night {hud.best}</p>}
+          {page === 'friends' && (ready ? <Friends g={g!} net={hud!.net} back={() => setPage('main')} /> : <button className="quiet" onClick={() => setPage('main')}>Back</button>)}
+        </section>
+      )}
+      {(!hud || (hud.phase === 'title' && hud.menu)) && page === 'help' && (
+        <section className="sheet">
+            <h2>How to play</h2>
+            <p>Find gold, carry it home and walk it into the crusher. Hit the quota, then ride the elevator out. When the timer runs out the alarm goes off, and home stops being safe.</p>
+            {coarse
+              ? <p>Left thumb moves, right thumb looks. Hold Climb against a wall to go up it.</p>
+              : <dl>
+                <dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Gallop (loud)</dd><dt>C</dt><dd>Crouch (silent)</dd><dt>Space</dt><dd>Jump, or hold to climb</dd>
+                <dt>E or click</dt><dd>Grab</dd><dt>G or right click</dt><dd>Throw a can to lure them</dd><dt>Q</dt><dd>Chest beat: stuns, but loud</dd><dt>F</dt><dd>Headlamp</dd>
+              </dl>}
+            <p>To play with friends, share this page with them. One of you hosts, and the others join from the list or with the code. You share 5 lives and all your gold.</p>
+            <p>Change your color and type codes at the computer in the lobby.</p>
+            <p>In VR, open this page in your headset's browser. Push off floors and walls with your hands to run and climb, grip to grab, trigger to throw, and pound your real chest to stun.</p>
+            <div className="foes">{Object.values(THREATS).map(([n, t]) => <div key={n}><h3>{n}</h3><p>{t}</p></div>)}</div>
+            {options}
+            <button className="go" onClick={() => setPage('main')}>Got it</button>
+          </section>
+      )}
 
       {hud && g && <>
         <div className="vignette" style={{ '--d': hud.phase === 'play' ? hud.danger : 0 } as React.CSSProperties} />
         <div className="blood" style={{ opacity: Math.min(1, hud.hurt) }} />
 
-        {hud.phase === 'title' && hud.menu && !hud.vr && (
-          <section className="menu">
-            <h1>Willa</h1>
-            {page === 'main' && <nav>
-              {hud.canContinue > 0 && <button className="go" onClick={() => g.start('heist', true)}>Continue night {hud.canContinue}</button>}
-              <button className={hud.canContinue ? '' : 'go'} onClick={() => g.start('heist')}>{hud.canContinue ? 'New solo game' : 'Play solo'}</button>
-              <button onClick={() => setPage('friends')}>Play with friends</button>
-              <button onClick={() => g.start('monster')}>Be the monster</button>
-              <button onClick={() => g.useComputer('COLOR')}>Color and codes</button>
-              <button onClick={() => g.setMenu(false)}>Walk the lobby</button>
-              <button onClick={() => setPage('help')}>How to play</button>
-              <ShareTag hidden><button>Invite friends</button></ShareTag>
-              {vr && <button onClick={() => g.enterVr()}>Play in VR</button>}
-            </nav>}
-            {page === 'main' && options}
-            {page === 'main' && hud.best > 1 && <p>Your best: night {hud.best}</p>}
-            {page === 'friends' && <Friends g={g} net={hud.net} back={() => setPage('main')} />}
-          </section>
-        )}
         {hud.phase === 'title' && !hud.menu && !hud.vr && <>
           <div className="corner">
             <button onClick={() => { setPage('main'); hud.net.code ? g.quit() : g.setMenu(true); }}>{hud.net.code ? 'Leave game' : 'Main menu'}</button>
@@ -104,25 +144,6 @@ export default function App() {
               </>}
           </div>
         </>}
-
-        {hud.phase === 'title' && hud.menu && page === 'help' && (
-          <section className="sheet">
-            <h2>How to play</h2>
-            <p>Find gold, carry it home and walk it into the crusher. Hit the quota, then ride the elevator out. When the timer runs out the alarm goes off, and home stops being safe.</p>
-            {coarse
-              ? <p>Left thumb moves, right thumb looks. Hold Climb against a wall to go up it.</p>
-              : <dl>
-                <dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Gallop (loud)</dd><dt>C</dt><dd>Crouch (silent)</dd><dt>Space</dt><dd>Jump, or hold to climb</dd>
-                <dt>E or click</dt><dd>Grab</dd><dt>G or right click</dt><dd>Throw a can to lure them</dd><dt>Q</dt><dd>Chest beat: stuns, but loud</dd><dt>F</dt><dd>Headlamp</dd>
-              </dl>}
-            <p>To play with friends, share this page with them. One of you hosts, and the others join from the list or with the code. You share 5 lives and all your gold.</p>
-            <p>Change your color and type codes at the computer in the lobby.</p>
-            <p>In VR, open this page in your headset's browser. Push off floors and walls with your hands to run and climb, grip to grab, trigger to throw, and pound your real chest to stun.</p>
-            <div className="foes">{Object.values(THREATS).map(([n, t]) => <div key={n}><h3>{n}</h3><p>{t}</p></div>)}</div>
-            {options}
-            <button className="go" onClick={() => setPage('main')}>Got it</button>
-          </section>
-        )}
 
         {hud.phase === 'play' && !hud.vr && <PlayHud h={hud} g={g} />}
 

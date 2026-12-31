@@ -21,6 +21,7 @@ function blobDist(s: Blob, x: number, y: number, z: number) {
 }
 
 function sculpt(blobs: Blob[], step: number, k = 0.05): THREE.BufferGeometry {
+  step *= DETAIL;
   const f = (x: number, y: number, z: number) => {
     let d = 1e3;
     for (const b of blobs) {
@@ -36,7 +37,13 @@ function sculpt(blobs: Blob[], step: number, k = 0.05): THREE.BufferGeometry {
   }
   const n = lo.map((l, i) => Math.ceil((hi[i] - l) / step) + 1), id = (x: number, y: number, z: number) => x + n[0] * (y + n[1] * z);
   const v = new Float32Array(n[0] * n[1] * n[2]);
-  for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) v[id(x, y, z)] = f(lo[0] + x * step, lo[1] + y * step, lo[2] + z * step);
+  // Sample coarse blocks first and only fill in the ones the skin could pass through.
+  const B = 4, far = step * B * 1.1;
+  for (let z = 0; z < n[2]; z += B) for (let y = 0; y < n[1]; y += B) for (let x = 0; x < n[0]; x += B) {
+    const mid = f(lo[0] + (x + 1.5) * step, lo[1] + (y + 1.5) * step, lo[2] + (z + 1.5) * step), skip = Math.abs(mid) > far;
+    for (let c = z; c < Math.min(z + B, n[2]); c++) for (let b = y; b < Math.min(y + B, n[1]); b++) for (let a = x; a < Math.min(x + B, n[0]); a++)
+      v[id(a, b, c)] = skip ? mid : f(lo[0] + a * step, lo[1] + b * step, lo[2] + c * step);
+  }
   const vert = new Int32Array(v.length).fill(-1), pos: number[] = [], nor: number[] = [], paint: number[] = [], idx: number[] = [];
   for (let z = 0; z < n[2] - 1; z++) for (let y = 0; y < n[1] - 1; y++) for (let x = 0; x < n[0] - 1; x++) {
     let cx = 0, cy = 0, cz = 0, c = 0;
@@ -77,9 +84,10 @@ function sculpt(blobs: Blob[], step: number, k = 0.05): THREE.BufferGeometry {
 const both = (f: (s: number) => Blob[]) => [...f(-1), ...f(1)];
 const UPPER = 0.52, FORE = 0.5, THIGH = 0.37, SHIN = 0.36;
 
-let parts: ReturnType<typeof sculptAll> | null = null;
-const getParts = () => (parts ??= sculptAll());
-function sculptAll() {
+const PHONE = matchMedia('(pointer: coarse)').matches;
+/** Phones get a slightly coarser skin; the fur hides it. */
+const DETAIL = PHONE ? 1.35 : 1;
+function recipes() {
   const face = (maw: boolean): Blob[] => [
     { a: [0, 0.17, 0.02], r: [0.165, 0.165, 0.19] },
     { a: [0, 0.29, -0.05], r: [0.075, 0.105, 0.15] },
@@ -105,7 +113,7 @@ function sculptAll() {
     ] as Blob[]),
   ];
   return {
-    torso: sculpt([
+    torso: () => sculpt([
       { a: [0, 0, 0], r: [0.23, 0.22, 0.24] },
       { a: [0, 0.1, 0.2], r: [0.27, 0.24, 0.26] },
       { a: [0, 0.34, 0.42], r: [0.37, 0.32, 0.31] },
@@ -119,18 +127,18 @@ function sculptAll() {
         { a: [s * 0.07, -0.02, 0.43], r: [0.065, 0.05, 0.045], paint: 1 },
       ]),
     ], 0.027, 0.09),
-    head: sculpt(face(false), 0.0125, 0.035),
-    screamHead: sculpt(face(true), 0.0125, 0.035),
-    upper: sculpt([
+    head: () => sculpt(face(false), 0.0125, 0.035),
+    screamHead: () => sculpt(face(true), 0.0125, 0.035),
+    upper: () => sculpt([
       { a: [0, 0, 0], b: [0, -UPPER, 0], r: 0.125, r2: 0.095 },
       { a: [0, -0.2, 0.06], r: [0.115, 0.15, 0.1] },
       { a: [0, -0.2, -0.06], r: [0.11, 0.17, 0.09] },
     ], 0.034),
-    fore: sculpt([
+    fore: () => sculpt([
       { a: [0, 0, 0], b: [0, -FORE, 0], r: 0.11, r2: 0.08 },
       { a: [0.02, -0.15, 0], r: [0.14, 0.19, 0.125] },
     ], 0.032),
-    hand: sculpt([
+    hand: () => sculpt([
       { a: [0, 0, 0], r: [0.08, 0.06, 0.07] },
       { a: [0, -0.09, 0], r: [0.1, 0.09, 0.055], paint: 1 },
       ...[-0.075, -0.025, 0.025, 0.075].flatMap((x): Blob[] => [
@@ -139,18 +147,35 @@ function sculptAll() {
       ]),
       { a: [0.08, -0.06, 0.03], b: [0.105, -0.13, 0.09], r: 0.028, r2: 0.022, paint: 1 },
     ], 0.014, 0.022),
-    thigh: sculpt([{ a: [0, 0, 0], b: [0, -THIGH, 0], r: 0.165, r2: 0.11 }], 0.036),
-    shin: sculpt([{ a: [0, 0, 0], b: [0, -SHIN, 0], r: 0.115, r2: 0.07 }], 0.03),
-    foot: sculpt([
+    thigh: () => sculpt([{ a: [0, 0, 0], b: [0, -THIGH, 0], r: 0.165, r2: 0.11 }], 0.036),
+    shin: () => sculpt([{ a: [0, 0, 0], b: [0, -SHIN, 0], r: 0.115, r2: 0.07 }], 0.03),
+    foot: () => sculpt([
       { a: [0, 0, 0], r: [0.075, 0.07, 0.08] },
       { a: [0, -0.03, 0.09], r: [0.085, 0.042, 0.15], paint: 1 },
       ...[-0.05, 0, 0.05].map((x): Blob => ({ a: [x, -0.035, 0.18], b: [x, -0.04, 0.25], r: 0.026, paint: 1 })),
     ], 0.02, 0.03),
   };
 }
+const recipe = recipes();
+type PartName = keyof typeof recipe;
+const sculpted = new Map<PartName, THREE.BufferGeometry>();
+function getPart(name: PartName) {
+  let g = sculpted.get(name);
+  if (!g) sculpted.set(name, g = recipe[name]());
+  return g;
+}
+/** Sculpt everything up front, letting the page breathe between parts. Reports progress from 0 to 1. */
+export async function prepareApes(progress: (p: number) => void) {
+  const all = Object.keys(recipe) as PartName[];
+  for (let i = 0; i < all.length; i++) {
+    getPart(all[i]);
+    progress((i + 1) / all.length);
+    await new Promise(r => setTimeout(r));
+  }
+}
 
 export const lootGeometry = {
-  idol: () => getParts().head,
+  idol: () => getPart('head'),
 };
 
 export interface Look { fur: number; skin: number; silver: number; eyes: number | null; rainbow?: boolean; scream?: boolean; stone?: boolean; scale: number }
@@ -164,7 +189,9 @@ export const LOOKS = {
   statue: { fur: 0x7d8279, skin: 0x90958a, silver: 0x3d6130, eyes: 0x9dffb0, stone: true, scale: 1.5 },
 } satisfies Record<string, Look>;
 
-const SHELLS = matchMedia('(pointer: coarse)').matches ? 7 : 16;
+const SHELLS = PHONE ? 6 : 16;
+/** Lowered while playing if the machine cannot keep up. */
+export const furQuality = { value: 1 };
 /** Shared by every ape painted in the player's colour. */
 export const playerFx = { rainbow: { value: 0 }, time: { value: 0 } };
 
@@ -219,7 +246,6 @@ function tintPaint(p: THREE.BufferAttribute, look: Look, out: Float32Array) {
   }
 }
 const cache = new WeakMap<Look, Map<string, THREE.InstancedBufferGeometry>>();
-type PartName = keyof ReturnType<typeof sculptAll>;
 const eyePos = new THREE.Vector3(), partPos = new THREE.Vector3();
 function part(name: PartName, look: Look) {
   mats ??= { fur: skinMaterial('fur'), stone: skinMaterial('stone'), player: skinMaterial('player'), rainbow: skinMaterial('rainbow') };
@@ -227,7 +253,7 @@ function part(name: PartName, look: Look) {
   if (!mine) cache.set(look, mine = new Map());
   let geo = mine.get(name);
   if (!geo) {
-    const src = getParts()[name], out = new Float32Array(src.attributes.paint.count * 3);
+    const src = getPart(name), out = new Float32Array(src.attributes.paint.count * 3);
     tintPaint(src.attributes.paint as THREE.BufferAttribute, look, out);
     geo = new THREE.InstancedBufferGeometry();
     for (const k of ['position', 'normal', 'paint']) geo.setAttribute(k, src.attributes[k]);
@@ -238,7 +264,7 @@ function part(name: PartName, look: Look) {
   const g = geo, m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, look.stone ? mats.stone : look === LOOKS.player ? mats.player : look.rainbow ? mats.rainbow : mats.fur);
   m.onBeforeRender = (_r, _s, cam) => { // fewer fur layers further away
     const d = eyePos.setFromMatrixPosition(cam.matrixWorld).distanceTo(partPos.setFromMatrixPosition(m.matrixWorld));
-    g.instanceCount = look.stone ? 1 : Math.max(1, Math.round(SHELLS * Math.min(1, 1.35 - d / 13)));
+    g.instanceCount = look.stone ? 1 : Math.max(1, Math.round(SHELLS * furQuality.value * Math.min(1, 1.35 - d / 13)));
   };
   return m;
 }

@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { World, HEIGHT, makeRng } from './world';
-import { Gorilla, LOOKS, lootGeometry, makeArm, playerFx } from './gorilla';
+import { Gorilla, LOOKS, lootGeometry, makeArm, playerFx, furQuality } from './gorilla';
 import type { Limb, Look } from './gorilla';
 import { Mate, Monster, MONSTER_NAMES } from './actors';
 import type { MonsterKind } from './actors';
@@ -198,7 +198,6 @@ export class Game {
   private drip = 3;
   private danger = 0;
   private prompt = '';
-  private raf = 0;
   private last = 0;
   private hudT = 0;
   private slow = 0;
@@ -219,7 +218,7 @@ export class Game {
   private toastT = 0;
   private xrBeat = 0;
 
-  constructor(private host: HTMLElement, private onHud: (h: Hud) => void, private onToast: (t: string, tone: Tone) => void) {
+  constructor(private host: HTMLElement, private onHud: (h: Hud) => void, private onToast: (t: string, tone: Tone) => void, private onBroken: () => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
@@ -287,11 +286,14 @@ export class Game {
     };
     this.preyList = [this.self];
     this.net.onLost = why => { this.dropFriends(); this.showTitle(); this.toast(why, 'bad'); };
-    this.dpr = Math.min(devicePixelRatio, this.isTouch ? 1.5 : 1.75);
+    this.dpr = Math.min(devicePixelRatio, this.isTouch ? 1.25 : 1.75);
     this.resize();
     this.bind();
     this.showTitle();
-    r.setAnimationLoop(t => this.frame(t));
+    this.listen(r.domElement, 'webglcontextlost', () => this.onBroken());
+    // Let the graphics driver build the shaders in the background before the first frame.
+    const warm = Promise.race([r.compileAsync(this.scene, this.camera).catch(() => {}), new Promise(k => setTimeout(k, 4000))]);
+    this.ready = warm.then(() => { if (!this.gone) r.setAnimationLoop(t => this.frame(t)); });
   }
 
   // ---- lifecycle ----------------------------------------------------------
@@ -321,8 +323,11 @@ export class Game {
     t.addEventListener(n, f as EventListener);
     this.cleanups.push(() => t.removeEventListener(n, f as EventListener));
   }
+  /** Settles once the first frame is about to draw. */
+  ready: Promise<void> = Promise.resolve();
+  private gone = false;
   dispose() {
-    cancelAnimationFrame(this.raf);
+    this.gone = true;
     this.renderer.setAnimationLoop(null);
     this.net.leave();
     this.cleanups.forEach(f => f());
@@ -737,9 +742,11 @@ export class Game {
     if (this.renderer.xr.isPresenting || !this.composer) this.renderer.render(this.scene, this.camera);
     else this.composer.render(dt);
     // Drop resolution on slow machines instead of dropping frames.
-    if (!this.renderer.xr.isPresenting && raw < 0.5 && ++this.frames > 60) {
-      this.slow += (raw - this.slow) * 0.05;
-      if (this.frames > 180 && this.slow > 0.025 && this.dpr > 0.7) { this.dpr = Math.max(0.65, this.dpr * 0.8); this.frames = 0; this.slow = 0.016; this.resize(); }
+    if (this.renderer.xr.isPresenting || raw > 1.5 || ++this.frames < 4) return;
+    this.slow += (raw - this.slow) * 0.12;
+    if (this.frames > 16 && this.slow > 0.027 && (this.dpr > 0.6 || furQuality.value > 0.4)) {
+      this.dpr = Math.max(0.6, this.dpr * 0.78); furQuality.value = Math.max(0.35, furQuality.value * 0.75);
+      this.frames = 0; this.slow = 0.016; this.resize();
     }
   }
 

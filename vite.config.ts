@@ -6,7 +6,8 @@ export default defineConfig(({mode}) => {
   return {
     plugins: [react()],
     // The single-page build carries its fonts inside the CSS.
-    build: {assetsInlineLimit: mode === 'single' ? 1e6 : 4096, chunkSizeWarningLimit: 1200, outDir: mode === 'single' ? 'dist/single' : 'dist'},
+    // Older iPhones (iOS 15 and up) can run it too.
+    build: {target: ['es2020', 'safari15'], assetsInlineLimit: mode === 'single' ? 1e6 : 4096, chunkSizeWarningLimit: 1200, outDir: mode === 'single' ? 'dist/single' : 'dist'},
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

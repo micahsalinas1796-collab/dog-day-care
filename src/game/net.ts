@@ -43,7 +43,7 @@ export class Net {
   constructor() {
     const c = (window as unknown as { claude?: { use(n: string): Promise<unknown> } }).claude;
     if (!c?.use) { this.status = 'none'; return; }
-    c.use('room').then(r => {
+    Promise.resolve().then(() => c.use('room')).then(r => {
       this.lobby = r as Lobby | null;
       this.status = r ? 'ready' : 'none';
       this.lobby?.onPeers(() => {}, () => { this.status = 'none'; this.lost('Lost the connection.'); });
