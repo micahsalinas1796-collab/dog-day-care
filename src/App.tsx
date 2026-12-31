@@ -5,6 +5,7 @@ import type { Hud, Tone } from './game/game';
 import { me, store } from './game/computer';
 import { MAX_PLAYERS, cleanName } from './game/net';
 import { prepareApes } from './game/gorilla';
+import { prepareRooms } from './game/world';
 import { audio } from './audio/audio';
 
 const THREATS = {
@@ -35,7 +36,8 @@ export default function App() {
       // Fonts are only decoration here, so never let them hold up the game.
       const fonts = Promise.all(['400 20px Anton', '600 20px "Barlow Condensed"'].map(f => document.fonts?.load(f))).catch(() => {});
       await new Promise(r => setTimeout(r, 60)); // paint the menu before the heavy work starts
-      await prepareApes(p => { if (!dead) setProgress(p * 0.8); });
+      await prepareApes(p => { if (!dead) setProgress(p * 0.55); });
+      await prepareRooms(p => { if (!dead) setProgress(0.55 + p * 0.3); });
       await Promise.race([fonts, new Promise(r => setTimeout(r, 1000))]);
       if (dead) return;
       const made = game.current = new Game(host.current!, setHud, (text, tone) => {

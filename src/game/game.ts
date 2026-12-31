@@ -4,6 +4,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FilmShader, PHONE } from './shading';
 import { World, HEIGHT, makeRng } from './world';
 import { Gorilla, LOOKS, lootGeometry, makeArm, playerFx, furQuality } from './gorilla';
 import type { Limb, Look } from './gorilla';
@@ -156,9 +159,14 @@ export class Game {
   private save = freshSave();
   private rig = new THREE.Group();
   private composer: EffectComposer | null = null;
+  private film = new ShaderPass(FilmShader);
   private torch = new THREE.SpotLight(0xffe2b0, 14, 28, 0.62, 0.6, 0.95);
   private hemi = new THREE.HemisphereLight(0xfff4d2, 0xb39a5c, 2);
+  private sun = new THREE.DirectionalLight(0xfff3da, 1.5);
   private pool: THREE.PointLight[] = [];
+  private probeIn = 0;
+  private resizeNext = false;
+  private room: THREE.WebGLRenderTarget | null = null;
   private dust: THREE.Points;
   private goldMat: THREE.MeshStandardMaterial;
   private gemMat: THREE.MeshStandardMaterial;
@@ -226,30 +234,39 @@ export class Game {
     r.xr.setReferenceSpaceType('local-floor');
     r.xr.setFoveation(1);
     host.appendChild(r.domElement);
-    this.scene.background = new THREE.Color(0xc9b465);
-    this.scene.fog = new THREE.FogExp2(0xc9b465, 0.02);
+    this.scene.background = new THREE.Color(0xb8a970);
+    this.scene.fog = new THREE.FogExp2(0xb8a970, 0.02);
+    r.shadowMap.enabled = !PHONE;
+    r.shadowMap.type = THREE.PCFShadowMap;
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.25;
+    this.scene.environmentIntensity = 0.4;
     pm.dispose();
-    this.goldMat = new THREE.MeshStandardMaterial({ color: 0xffb21f, metalness: 1, roughness: 0.24, emissive: 0xff9500, emissiveIntensity: 0.22, envMap: this.scene.environment, envMapIntensity: 1.6 });
-    this.gemMat = new THREE.MeshStandardMaterial({ color: 0x7ff5e4, metalness: 0.2, roughness: 0.05, emissive: 0x18c9b0, emissiveIntensity: 0.7, flatShading: true, envMap: this.scene.environment, envMapIntensity: 2 });
+    this.goldMat = new THREE.MeshStandardMaterial({ color: 0xe8a02c, metalness: 1, roughness: 0.27, emissive: 0xff8a00, emissiveIntensity: 0.05, envMap: this.scene.environment, envMapIntensity: 1.1 });
+    this.gemMat = new THREE.MeshStandardMaterial({ color: 0x7ff5e4, metalness: 0.2, roughness: 0.05, emissive: 0x18c9b0, emissiveIntensity: 0.25, flatShading: true, envMap: this.scene.environment, envMapIntensity: 2 });
 
+    if (!PHONE) { // soft shadows under everything that moves
+      this.sun.castShadow = true;
+      this.sun.shadow.mapSize.set(2048, 2048);
+      const q = this.sun.shadow.camera; q.left = q.bottom = -8; q.right = q.top = 8; q.near = 5.95; q.far = 11; // starts below the ceiling lights
+      this.sun.shadow.radius = 7; this.sun.shadow.bias = -0.002; this.sun.shadow.normalBias = 0.03;
+    }
+    this.scene.add(this.sun, this.sun.target);
     this.torch.position.set(0.25, 0.22, 0.1);
     this.torch.target.position.set(0, -0.12, -4);
     this.camera.add(this.torch, this.torch.target);
     this.camera.rotation.order = 'YXZ';
     this.rig.add(this.camera);
     this.scene.add(this.rig, this.hemi, this.armRoot);
-    for (let i = 0; i < (this.isTouch ? 3 : 4); i++) { const l = new THREE.PointLight(0xffffff, 0, 11, 1.7); this.pool.push(l); this.scene.add(l); }
+    for (let i = 0; i < (this.isTouch ? 1 : 2); i++) { const l = new THREE.PointLight(0xffffff, 0, 11, 1.7); this.pool.push(l); this.scene.add(l); }
 
     this.arms = [-1, 1].map(s => makeArm(LOOKS.player, s));
-    for (const a of this.arms) { a.addTo(this.armRoot); for (const m of [a.upper, a.lower, a.end]) { m.frustumCulled = false; } a.upper.visible = false; }
+    for (const a of this.arms) { a.addTo(this.armRoot); for (const m of [a.upper, a.lower, a.end]) m.traverse(o => { o.frustumCulled = false; }); a.upper.visible = false; }
 
     const dp = new Float32Array(260 * 3).map(() => Math.random() * 14 - 7);
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
-    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xfffbe6, size: 0.014, transparent: true, opacity: 0.5, depthWrite: false }));
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xfffbe6, size: 0.008, transparent: true, opacity: 0.35, depthWrite: false }));
     this.dust.frustumCulled = false;
     this.scene.add(this.dust);
 
@@ -275,8 +292,9 @@ export class Game {
     if (!this.isTouch) {
       this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.5, 1.05));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.55, 1.15));
       this.composer.addPass(new OutputPass());
+      this.composer.addPass(this.film);
     }
     const g = this;
     this.self = {
@@ -434,6 +452,7 @@ export class Game {
     this.monsters = []; this.mates = []; this.loot = []; this.held = []; this.thrown = [];
     this.world = new World(night, makeRng(this.seed), lobby);
     this.scene.add(this.world.group);
+    this.probeIn = 3;
   }
   /** Leave any co-op game and go back to the main menu. */
   quit() { this.net.leave(); this.dropFriends(); this.showTitle(); }
@@ -558,9 +577,13 @@ export class Game {
   }
 
   private spawnLoot(count: number) {
-    const gem = new THREE.OctahedronGeometry(0.17), bar = new THREE.CylinderGeometry(0.1, 0.15, 0.46, 4, 1).rotateY(Math.PI / 4).rotateZ(Math.PI / 2).toNonIndexed();
-    bar.computeVertexNormals();
-    const stack = mergeGeometries([bar.clone().translate(0, 0, -0.14), bar.clone().translate(0, 0, 0.14), bar.clone().translate(0, 0.2, 0)]);
+    const gem = new THREE.OctahedronGeometry(0.17), bar = new RoundedBoxGeometry(0.42, 0.13, 0.19, 3, 0.018);
+    { // cast bars are wider at the base
+      const p = bar.attributes.position;
+      for (let k = 0; k < p.count; k++) { const t = 1 - (p.getY(k) + 0.065) * 1.5; p.setX(k, p.getX(k) * (0.75 + 0.25 * t)); p.setZ(k, p.getZ(k) * (0.55 + 0.45 * t)); }
+      bar.computeVertexNormals();
+    }
+    const stack = mergeGeometries([bar.clone().translate(0, 0, -0.11), bar.clone().translate(0, 0, 0.11), bar.clone().translate(0.01, 0.135, 0)]);
     const rnd = makeRng(this.seed ^ 0x5bd1e995);
     for (const p of this.world.lootSpots(count)) {
       const r = rnd();
@@ -738,7 +761,10 @@ export class Game {
     const raw = (t - this.last) / 1000;
     const dt = Math.min(0.05, Math.max(0.001, raw || 0.016));
     this.last = t;
+    if (this.resizeNext) { this.resizeNext = false; this.resize(); } // resizing clears the picture, so do it just before drawing
     this.tick(dt);
+    if (this.probeIn > 0 && --this.probeIn === 0) this.reflect();
+    this.film.uniforms.time.value = this.time % 10;
     if (this.renderer.xr.isPresenting || !this.composer) this.renderer.render(this.scene, this.camera);
     else this.composer.render(dt);
     // Drop resolution on slow machines instead of dropping frames.
@@ -746,8 +772,24 @@ export class Game {
     this.slow += (raw - this.slow) * 0.12;
     if (this.frames > 16 && this.slow > 0.027 && (this.dpr > 0.6 || furQuality.value > 0.4)) {
       this.dpr = Math.max(0.6, this.dpr * 0.78); furQuality.value = Math.max(0.35, furQuality.value * 0.75);
-      this.frames = 0; this.slow = 0.016; this.resize();
+      this.frames = 0; this.slow = 0.016; this.resizeNext = true;
+      if (furQuality.value < 0.5) this.sun.castShadow = false;
     }
+  }
+
+  /** Photograph the finished room once, so eyes, metal and gold reflect the place they are in. */
+  reflect() {
+    if (this.renderer.xr.isPresenting) return;
+    const cube = new THREE.WebGLCubeRenderTarget(PHONE ? 64 : 128, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 40, cube);
+    const hide = [this.armRoot, this.dust, ...(this.poser ? [this.poser.root] : []), ...[...this.monsters, ...this.mates].map(a => a.ape.root)].filter(o => o.visible);
+    hide.forEach(o => { o.visible = false; });
+    eye.position.set(0, 1.7, 1);
+    eye.update(this.renderer, this.scene);
+    hide.forEach(o => { o.visible = true; });
+    const pm = new THREE.PMREMGenerator(this.renderer), rt = pm.fromCubemap(cube.texture);
+    pm.dispose(); cube.dispose(); this.room?.dispose();
+    this.room = rt;
+    this.scene.environment = this.goldMat.envMap = this.gemMat.envMap = rt.texture;
   }
 
   /** One simulation step. Rendering is separate, so tests can drive this directly. */
@@ -1111,7 +1153,7 @@ export class Game {
       if (!s) { p.intensity = 0; return; }
       const fl = s.l.flicker && Math.sin(this.time * 23 + s.l.flicker * 9) * Math.sin(this.time * 7.3 + s.l.flicker) > 0.55 ? 0.15 : 1;
       if (!p.position.equals(s.l.pos)) { p.position.copy(s.l.pos); p.intensity = 0; }
-      const want = this.blackout ? 9 + Math.sin(this.time * 5) * 6 : 11 * fl;
+      const want = this.blackout ? 9 + Math.sin(this.time * 5) * 6 : 6 * fl;
       p.intensity += (want - p.intensity) * Math.min(1, dt * 12);
       if (this.blackout) p.color.set(0xff2a12); else p.color.copy(s.l.color);
     });
@@ -1119,8 +1161,13 @@ export class Game {
     const red = this.blackout ? 1 : 0;
     this.alarm += (red - this.alarm) * Math.min(1, dt * 1.5);
     this.hemi.color.set(0xfff4d2).lerp(RED, this.alarm); this.hemi.groundColor.set(0xb39a5c).lerp(RED_LOW, this.alarm);
-    this.hemi.intensity = 2 - this.alarm * 0.7;
-    (this.scene.background as THREE.Color).set(0xc9b465).lerp(RED_LOW, this.alarm); this.scene.fog!.color.copy(this.scene.background as THREE.Color);
+    this.hemi.intensity = 1.9 - this.alarm * 0.5;
+    this.sun.color.set(0xfff3da).lerp(RED, this.alarm);
+    const eyeAt = this.camera.getWorldPosition(this.v3), snap = (v: number) => Math.round(v * 4) / 4;
+    this.sun.target.position.set(snap(eyeAt.x), 0, snap(eyeAt.z));
+    this.sun.position.set(this.sun.target.position.x + 1.1, 9, this.sun.target.position.z + 0.8);
+    this.sun.target.updateMatrixWorld();
+    (this.scene.background as THREE.Color).set(0xb8a970).lerp(RED_LOW, this.alarm); this.scene.fog!.color.copy(this.scene.background as THREE.Color);
     this.world.setAlarm(this.alarm);
     playerFx.time.value = this.time;
     const a = this.dust.geometry.attributes.position as THREE.BufferAttribute, c = this.camera.getWorldPosition(this.v1);

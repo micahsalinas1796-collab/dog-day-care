@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { Bake, NOISE, PHONE, baked, useBakedLight } from './shading';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const CELL = 3;
@@ -22,15 +24,38 @@ export interface Lamp { pos: THREE.Vector3; color: THREE.Color; flicker: number 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 /** Paint the wall, floor and ceiling textures once; every map reuses them. */
-function paint(size: number, draw: (g: CanvasRenderingContext2D, rnd: Rng) => void, srgb = true) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  draw(c.getContext('2d')!, makeRng(7));
+const TEX = PHONE ? 512 : 1024;
+/** Phones paint fewer carpet loops and specks, which is most of the loading time. */
+const DENSE = PHONE ? 0.35 : 1;
+function canvasTexture(c: HTMLCanvasElement, srgb: boolean) {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = PHONE ? 4 : 12;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+/** Draw in 512 units whatever the real texture size. */
+function sheet(draw: (g: CanvasRenderingContext2D, rnd: Rng) => void) {
+  const c = document.createElement('canvas');
+  c.width = c.height = TEX;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.scale(TEX / 512, TEX / 512);
+  draw(g, makeRng(7));
+  return c;
+}
+const paint = (draw: (g: CanvasRenderingContext2D, rnd: Rng) => void) => canvasTexture(sheet(draw), true);
+/** Turn a grey height drawing into a normal map, so light catches the relief. */
+function relief(strength: number, draw: (g: CanvasRenderingContext2D, rnd: Rng) => void) {
+  const c = sheet(draw), g = c.getContext('2d')!, N = TEX, im = g.getImageData(0, 0, N, N), src = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) src[i] = im.data[i * 4] / 255;
+  const k = strength * N / 512;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const row = y * N, up = ((y + N - 1) % N) * N, down = ((y + 1) % N) * N;
+    const dx = (src[row + (x + N - 1) % N] - src[row + (x + 1) % N]) * k, dy = (src[down + x] - src[up + x]) * k, l = 1 / Math.hypot(dx, dy, 1), o = (y * N + x) * 4;
+    im.data[o] = (dx * l * 0.5 + 0.5) * 255; im.data[o + 1] = (dy * l * 0.5 + 0.5) * 255; im.data[o + 2] = (l * 0.5 + 0.5) * 255; im.data[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return canvasTexture(c, false);
 }
 
 function grime(g: CanvasRenderingContext2D, r: Rng, n: number, rgb: string, alpha: number, max: number) {
@@ -48,56 +73,150 @@ function grime(g: CanvasRenderingContext2D, r: Rng, n: number, rgb: string, alph
   }
 }
 
-let mats: ReturnType<typeof makeMaterials> | null = null;
-function makeMaterials() {
-  const wallMap = paint(512, (g, r) => { // yellowed wallpaper
-    g.fillStyle = '#d3bd63'; g.fillRect(0, 0, 512, 512);
-    for (let x = 0; x < 512; x += 64) {
-      g.fillStyle = 'rgba(158,132,48,.28)'; g.fillRect(x, 0, 32, 512);
-      g.strokeStyle = 'rgba(128,104,34,.42)'; g.lineWidth = 3;
-      for (let y = -10; y < 512; y += 32) {
-        g.beginPath(); g.moveTo(x + 6, y + 18); g.lineTo(x + 16, y + 6); g.lineTo(x + 26, y + 18); g.stroke();
-        g.beginPath(); g.arc(x + 48, y + 14, 2.5, 0, 7); g.stroke();
-      }
-    }
-    grime(g, r, 40, '110,84,24', 0.12, 90);
-    for (let i = 0; i < 9; i++) { // old water marks from the ceiling
-      const x = r() * 512, l = 40 + r() * 130, q = g.createLinearGradient(0, 0, 0, l);
-      q.addColorStop(0, 'rgba(106,78,22,.32)'); q.addColorStop(1, 'rgba(106,78,22,0)');
-      g.fillStyle = q; g.fillRect(x, 0, 6 + r() * 26, l);
-    }
-    const up = g.createLinearGradient(0, 486, 0, 400);
-    up.addColorStop(0, 'rgba(70,50,10,.4)'); up.addColorStop(1, 'rgba(70,50,10,0)');
-    g.fillStyle = up; g.fillRect(0, 400, 512, 86);
-    g.fillStyle = '#e9dfb6'; g.fillRect(0, 484, 512, 28);
-    g.fillStyle = 'rgba(80,60,20,.55)'; g.fillRect(0, 482, 512, 3);
-    g.fillStyle = '#e9dfb6'; g.fillRect(0, 0, 512, 12);
-    g.fillStyle = 'rgba(80,60,20,.4)'; g.fillRect(0, 12, 512, 3);
-  });
-  const floorMap = paint(512, (g, r) => { // damp carpet
-    g.fillStyle = '#a8935a'; g.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 26000; i++) {
-      const v = r();
-      g.fillStyle = v < 0.5 ? `rgba(86,68,30,${0.12 + r() * 0.25})` : `rgba(214,196,140,${0.1 + r() * 0.22})`;
-      g.fillRect(r() * 512, r() * 512, 2, 3);
-    }
-    grime(g, r, 22, '82,62,24', 0.24, 80);
-  });
-  const ceilMap = paint(512, (g, r) => {
-    g.fillStyle = '#ded6b4'; g.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(120,108,72,${r() * 0.35})`; g.fillRect(r() * 512, r() * 512, 2, 2); }
-    grime(g, r, 7, '128,96,40', 0.25, 60);
-    g.strokeStyle = '#a89d75'; g.lineWidth = 6;
-    for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 128, 0); g.lineTo(i * 128, 512); g.moveTo(0, i * 128); g.lineTo(512, i * 128); g.stroke(); }
-  });
-  return {
-    wall: new THREE.MeshStandardMaterial({ map: wallMap, roughness: 0.92 }),
-    floor: new THREE.MeshStandardMaterial({ map: floorMap, bumpMap: floorMap, bumpScale: 1.2, roughness: 1, vertexColors: true }),
-    ceil: new THREE.MeshStandardMaterial({ map: ceilMap, roughness: 1, emissive: 0xffffff, emissiveMap: ceilMap, emissiveIntensity: 0.22 }),
-    prop: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.15 }),
-    glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
-  };
+let mats: Mats | null = null;
+type Mats = ReturnType<typeof paintMaterials> extends Generator<unknown, infer R> ? R : never;
+function makeMaterials(): Mats {
+  const job = paintMaterials();
+  for (;;) { const s = job.next(); if (s.done) return s.value; }
 }
+/** Paint every surface ahead of time, letting the page breathe between textures. */
+export async function prepareRooms(progress: (p: number) => void) {
+  if (mats) return;
+  const job = paintMaterials();
+  for (let i = 1; ; i++) {
+    const s = job.next();
+    if (s.done) { mats ??= s.value; return; }
+    progress(Math.min(1, i / 6));
+    await new Promise(r => setTimeout(r));
+  }
+}
+function* paintMaterials() {
+  // Wallpaper: a small faded print, seams every half metre, the odd old water mark.
+  const print = (g: CanvasRenderingContext2D, ink: string, w: number) => {
+    g.strokeStyle = g.fillStyle = ink; g.lineWidth = w;
+    const sx = 512 / 24, sy = 512 / 30;
+    for (let j = 0; j < 30; j++) for (let i = 0; i < 24; i++) {
+      const x = (i + 0.5) * sx, y = (j + 0.5) * sy;
+      if (i % 2) { g.beginPath(); g.moveTo(x - 5, y + 3.4); g.lineTo(x, y - 3.4); g.lineTo(x + 5, y + 3.4); g.stroke(); }
+      else { g.beginPath(); g.arc(x, y + sy / 2, 1.15, 0, 7); g.fill(); }
+    }
+  };
+  const wallMap = paint((g, r) => {
+    g.fillStyle = '#cdb868'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 24; i += 2) { g.fillStyle = 'rgba(150,126,52,.13)'; g.fillRect(i * 512 / 24, 0, 512 / 24, 512); }
+    print(g, 'rgba(122,98,36,.38)', 1.1);
+    for (let i = 0; i < 30000 * DENSE; i++) { g.fillStyle = r() < 0.5 ? `rgba(90,70,20,${r() * 0.09})` : `rgba(255,246,200,${r() * 0.09})`; g.fillRect(r() * 512, r() * 512, 1, 1 + r() * 3); }
+    grime(g, r, 26, '116,88,30', 0.07, 90);
+    for (let i = 0; i < 5; i++) {
+      const x = r() * 480, l = 30 + r() * 90, q = g.createLinearGradient(0, 0, 0, l);
+      q.addColorStop(0, 'rgba(104,74,24,.22)'); q.addColorStop(1, 'rgba(104,74,24,0)');
+      g.fillStyle = q; g.fillRect(x, 0, 3 + r() * 18, l);
+    }
+    for (let x = 0; x < 512; x += 512 / 6) { g.fillStyle = 'rgba(84,64,20,.3)'; g.fillRect(x, 0, 0.8, 512); g.fillStyle = 'rgba(255,248,210,.2)'; g.fillRect(x + 0.9, 0, 0.7, 512); }
+  });
+  yield;
+  const wallNormal = relief(1.5, (g, r) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 42000 * DENSE; i++) { const v = r() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${r() * 0.12})`; g.fillRect(r() * 512, r() * 512, 1, 1 + r() * 2.5); }
+    print(g, 'rgba(255,255,255,.2)', 1.3);
+    for (let x = 0; x < 512; x += 512 / 6) { g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(x, 0, 0.8, 512); }
+    grime(g, r, 14, '255,255,255', 0.12, 40); // air bubbles
+  });
+  // Carpet: short loop pile, walked flat in places.
+  const loops = (g: CanvasRenderingContext2D, r: Rng, ink: (r: Rng) => string, n: number) => {
+    for (let i = 0; i < n * DENSE; i++) { g.strokeStyle = ink(r); g.lineWidth = 0.7 + r() * 0.7; const x = r() * 512, y = r() * 512, a = r() * 6.3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 2.4, y + Math.sin(a) * 2.4); g.stroke(); }
+  };
+  yield;
+  const floorMap = paint((g, r) => {
+    g.fillStyle = '#9c8a5c'; g.fillRect(0, 0, 512, 512);
+    loops(g, r, q => { const v = q(); return v < 0.45 ? `rgba(70,56,28,${0.2 + q() * 0.4})` : v < 0.9 ? `rgba(206,188,138,${0.15 + q() * 0.4})` : `rgba(120,84,40,${0.4})`; }, 52000);
+    grime(g, r, 16, '70,52,22', 0.13, 90);
+  });
+  yield;
+  const floorNormal = relief(2.4, (g, r) => {
+    g.fillStyle = '#707070'; g.fillRect(0, 0, 512, 512);
+    loops(g, r, q => { const v = q() < 0.5 ? 0 : 255; return `rgba(${v},${v},${v},${0.25 + q() * 0.4})`; }, 60000);
+  });
+  // Ceiling: mineral tiles with worm holes in a white metal grid.
+  const holes = (g: CanvasRenderingContext2D, r: Rng, a: number) => {
+    for (let i = 0; i < 5200 * DENSE; i++) { g.strokeStyle = `rgba(20,16,8,${a * (0.4 + r() * 0.6)})`; g.lineWidth = 0.4 + r() * 0.8; const x = r() * 512, y = r() * 512; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 5, y + (r() - 0.5) * 3); g.stroke(); }
+  };
+  const grid = (g: CanvasRenderingContext2D, col: string, w: number) => {
+    g.fillStyle = col;
+    for (let i = 0; i <= 4; i++) { g.fillRect(i * 128 - w / 2, 0, w, 512); g.fillRect(0, i * 128 - w / 2, 512, w); }
+  };
+  yield;
+  const ceilMap = paint((g, r) => {
+    g.fillStyle = '#e4ddc4'; g.fillRect(0, 0, 512, 512);
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(120,96,48,${r() * 0.1})`; g.fillRect(i * 128, j * 128, 128, 128); }
+    holes(g, r, 0.42);
+    grid(g, 'rgba(60,48,24,.5)', 7); grid(g, '#ece6d2', 4.6);
+  });
+  yield;
+  const ceilNormal = relief(2, (g, r) => { g.fillStyle = '#909090'; g.fillRect(0, 0, 512, 512); holes(g, r, 0.9); grid(g, '#303030', 7); grid(g, '#e0e0e0', 4.6); });
+
+  yield;
+  // Tiling value noise, 16 cells across: one texture read instead of a pile of maths per pixel.
+  const cells = Float32Array.from({ length: 256 }, makeRng(11)), px = new Uint8Array(128 * 128 * 4), ease = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const a = Math.floor(x / 8), b = Math.floor(y / 8), u = ease((x % 8) / 8), v = ease((y % 8) / 8), h = (i: number, j: number) => cells[((b + j) % 16) * 16 + (a + i) % 16];
+    px.fill(255 * ((h(0, 0) * (1 - u) + h(1, 0) * u) * (1 - v) + (h(0, 1) * (1 - u) + h(1, 1) * u) * v), (y * 128 + x) * 4, (y * 128 + x) * 4 + 4);
+  }
+  const cloud = new THREE.DataTexture(px, 128, 128);
+  cloud.wrapS = cloud.wrapT = THREE.RepeatWrapping; cloud.minFilter = cloud.magFilter = THREE.LinearFilter; cloud.needsUpdate = true;
+  const wall = new THREE.MeshStandardMaterial({ map: wallMap, normalMap: wallNormal, roughness: 0.78 });
+  const floor = new THREE.MeshStandardMaterial({ map: floorMap, normalMap: floorNormal, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 1 });
+  const ceil = new THREE.MeshStandardMaterial({ map: ceilMap, normalMap: ceilNormal, roughness: 0.95 });
+  // Big soft stains and wear laid over the repeating textures, so no two walls match.
+  for (const [mat, mode] of [[wall, 'wall'], [floor, 'floor'], [ceil, 'ceil']] as const) {
+    mat.onBeforeCompile = s => {
+      useBakedLight(s, mode);
+      s.uniforms.uNoise = { value: cloud };
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uNoise;float tn(vec2 p){return texture2D(uNoise,p/16.).g;}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 at=${mode === 'wall' ? 'vec2(vWorldP.x+vWorldP.z,vWorldP.y)' : 'vWorldP.xz'};float big=tn(at*.55+3.),mid=tn(at*vec2(2.1,1.7)+9.);
+        ${mode === 'wall' ? `float damp=smoothstep(.6,.86,big*.72+mid*.34+.16*(1.-vWorldP.y/3.6));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.8,.72,.52),damp*.75)*(.93+.14*mid);`
+        : mode === 'floor' ? `float damp=smoothstep(.62,.8,big*.7+mid*.36);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.58,.53,.43),damp*.8)*(.88+.24*tn(at*5.));`
+        : `float ring=tn(at*.9+40.)*.8+tn(at*4.)*.2,damp=0.;
+          diffuseColor.rgb*=.95+.08*big;diffuseColor.rgb*=mix(vec3(1.),vec3(.84,.72,.5),smoothstep(.72,.76,ring)*(.35+.65*smoothstep(.8,.755,ring)));`}`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.42,damp*.7);')
+        // Baked light mostly falls from above, so tilt it with the relief.
+        .replace('#include <lights_fragment_end>', `
+        irradiance*=clamp(1.+1.5*dot(normal-nonPerturbedNormal,normalize((viewMatrix*vec4(.35,${mode === 'wall' ? '1.' : '.2'},.45,0.)).xyz)),.45,1.6);
+        #include <lights_fragment_end>`);
+    };
+    mat.customProgramCacheKey = () => mode;
+  }
+
+  // Furniture: grain, corrugation and brushed metal chosen by the paint colour.
+  const prop = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0 });
+  prop.onBeforeCompile = s => {
+    useBakedLight(s, 'probe');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kind;varying float vKind;varying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind=kind;vObj=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vKind;varying vec3 vObj;${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float rel=0.,scuff=smoothstep(.55,.8,vn(vObj*3.3)*.6+vn(vObj*17.)*.4);
+      if(vKind>.5&&vKind<1.5){float g=vn(vec3(vObj.x*2.2,vObj.y*26.,vObj.z*26.)+vn(vObj*2.)*3.);float f=vn(vec3(vObj.x*7.,vObj.y*150.,vObj.z*150.));
+        diffuseColor.rgb*=.62+.5*g+.22*f;rel=f*.0012;}
+      else if(vKind>1.5&&vKind<2.5){float c=sin(vObj.y*420.)*.5+.5;diffuseColor.rgb*=.86+.05*c+.2*vn(vObj*vec3(9.,60.,9.))-.18*scuff;rel=c*.0005;}
+      else if(vKind>2.5&&vKind<3.5){diffuseColor.rgb*=.9+.14*vn(vObj*6.);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.2,.17),smoothstep(.74,.86,vn(vObj*2.6)*.55+vn(vObj*31.)*.5));rel=vn(vObj*240.)*.0004;}
+      else if(vKind>3.5)diffuseColor.rgb*=.8+.3*vn(vec3(vObj.x*3.,vObj.y*180.,vObj.z*3.));
+      else rel=vn(vObj*300.)*.0003;`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=vKind<.5?.5:vKind<1.5?.42:vKind<2.5?.9:vKind<3.5?.38:.3;roughnessFactor=clamp(roughnessFactor+scuff*.22,.05,1.);`)
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vKind>3.5?.95:0.;')
+      .replace('#include <normal_fragment_maps>', PHONE ? '#include <normal_fragment_maps>' : '#include <normal_fragment_maps>\nnormal=dent(normal,-vViewPosition,rel,1.);');
+  };
+  return { wall, floor, ceil, prop, glow: new THREE.MeshBasicMaterial({ vertexColors: true }) };
+}
+
+/** What each paint colour is made of: 1 wood, 2 cardboard, 3 painted metal, 4 bare metal, otherwise plastic. */
+const KIND = new Map<number, number>([
+  ...[0x8a5f38, 0x5f4a35, 0x6d533a].map((c): [number, number] => [c, 1]), ...[0xb98a52, 0x8f6737].map((c): [number, number] => [c, 2]),
+  ...[0x77806f, 0x8d9785, 0x8a5a1c, 0xb07a24, 0xc78f22, 0x59615f, 0xe0a526, 0x15181a, 0x3b4344, 0x2a2f30, 0xbdb48c].map((c): [number, number] => [c, 3]),
+  ...[0x80898a, 0xa8b0ae, 0x9aa39d, 0x4a5352, 0xd8d8cc, 0x30383a].map((c): [number, number] => [c, 4]),
+]);
 
 function tint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, m: THREE.Matrix4) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -105,10 +224,19 @@ function tint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, m: TH
   const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) c.toArray(a, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  g.setAttribute('kind', new THREE.BufferAttribute(new Float32Array(n).fill(typeof color === 'number' ? KIND.get(color) ?? 0 : 0), 1));
   return g;
 }
 const at = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) =>
   new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z);
+
+/** A bevelled block of the same furniture material the rest of the building uses. */
+export function furniture(w: number, h: number, d: number, color: number) {
+  mats ??= makeMaterials();
+  const m = new THREE.Mesh(tint(new RoundedBoxGeometry(w, h, d, 2, Math.min(0.02, Math.min(w, h, d) * 0.3)), color, new THREE.Matrix4()), mats.prop);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
 
 export class World {
   readonly n: number;
@@ -332,7 +460,7 @@ export class World {
   }
 
   /** 0 is normal office light, 1 is full red alarm. */
-  setAlarm(v: number) { mats!.glow.color.setRGB(1, 1 - v * 0.85, 1 - v * 0.92); }
+  setAlarm(v: number) { baked.tint.value.setRGB(1, 1 - v * 0.66, 1 - v * 0.74); mats!.glow.color.setRGB(1, 1 - v * 0.85, 1 - v * 0.92); }
 
   private connectedWithout(k: number) {
     const { n } = this, seen = new Uint8Array(n * n), st = [this.id(this.c, this.c)];
@@ -353,39 +481,27 @@ export class World {
     mats ??= makeMaterials();
     const m = mats, { n, c, rnd } = this;
     const wp: number[] = [], wn: number[] = [], wu: number[] = [];
-    const fp: number[] = [], fn: number[] = [], fu: number[] = [], fc: number[] = [], cp: number[] = [], cn: number[] = [];
+    const wb: number[] = [], faces: number[][] = [];
+    const fp: number[] = [], fn: number[] = [], cp: number[] = [], cn: number[] = [];
     const props: THREE.BufferGeometry[] = [], glows: THREE.BufferGeometry[] = [];
     const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
     const put = (g: THREE.BufferGeometry, col: THREE.ColorRepresentation, sx: number, sy: number, sz: number, mat: THREE.Matrix4, glow = false) =>
-      (glow ? glows : props).push(tint(g, col, mat.multiply(new THREE.Matrix4().makeScale(sx, sy, sz))));
+    {
+      const thin = Math.min(sx, sy, sz);
+      // Real edges are never razor sharp: bevel anything big enough to catch the light.
+      if (g === box && !glow && !PHONE && thin > 0.035) props.push(tint(new RoundedBoxGeometry(sx, sy, sz, 1, Math.min(0.018, thin * 0.3)), col, mat));
+      else (glow ? glows : props).push(tint(g, col, mat.multiply(new THREE.Matrix4().makeScale(sx, sy, sz))));
+    };
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
       if (this.isSolid(x, z)) continue;
       const wx = (x - c) * CELL, wz = (z - c) * CELL;
-      // Floor: 4x4 quads, darkened next to walls to ground everything.
-      const q = 4, s = CELL / q;
-      const shade = (px: number, pz: number) => {
-        let d = 9;
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this.isSolid(x + dx, z + dz)) {
-          const ex = Math.max(Math.abs(px - dx * CELL) - 1.5, 0), ez = Math.max(Math.abs(pz - dz * CELL) - 1.5, 0);
-          d = Math.min(d, Math.hypot(ex, ez));
-        }
-        return 0.55 + 0.45 * Math.min(1, d / 0.9);
-      };
-      for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) {
-        const a = -1.5 + i * s, b = -1.5 + j * s;
-        for (const [px, pz] of [[a, b], [a, b + s], [a + s, b], [a + s, b], [a, b + s], [a + s, b + s]]) {
-          const v = shade(px, pz);
-          fp.push(wx + px, 0, wz + pz); fn.push(0, 1, 0); fu.push((wx + px) / 3, (wz + pz) / 3); fc.push(v, v, v);
-        }
-      }
-      for (const [px, pz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]]) { cp.push(wx + px, HEIGHT, wz + pz); cn.push(0, -1, 0); }
+      for (const [px, pz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]]) { cp.push(wx + px, HEIGHT, wz + pz); cn.push(0, -1, 0); fp.push(wx + px, 0, wz - pz); fn.push(0, 1, 0); }
       for (const [dx, dz] of DIRS) {
         if (!this.isSolid(x + dx, z + dz)) continue;
         const ox = wx + dx * 1.5, oz = wz + dz * 1.5, tx = dz * 1.5, tz = -dx * 1.5; // tangent
-        const A = [ox + tx, 0, oz + tz], B = [ox - tx, 0, oz - tz], C = [ox - tx, HEIGHT, oz - tz], D = [ox + tx, HEIGHT, oz + tz];
-        for (const [v, u, w] of [[A, 0, 0], [B, 1, 0], [C, 1, 1], [A, 0, 0], [C, 1, 1], [D, 0, 1]] as [number[], number, number][]) {
-          wp.push(...v); wn.push(-dx, 0, -dz); wu.push(u, w);
-        }
+        faces.push([ox, oz, tx, tz, dx, dz]);
+        put(box, 0xefe6c8, dx ? 0.022 : 3, 0.13, dx ? 3 : 0.022, at(ox - dx * 0.011, 0.065, oz - dz * 0.011));
+        put(box, 0xefe6c8, dx ? 0.03 : 3, 0.03, dx ? 3 : 0.03, at(ox - dx * 0.015, HEIGHT - 0.015, oz - dz * 0.015));
       }
       if (rnd() < 0.05 && !this.hubCell(x, z)) { // wall sockets, because of course
         const d = DIRS.find(([dx, dz]) => this.isSolid(x + dx, z + dz));
@@ -397,7 +513,8 @@ export class World {
         if (!dead) this.lamps.push({ pos: new THREE.Vector3(wx, HEIGHT - 0.5, wz), color: new THREE.Color(0xfff1c4), flicker: !hub && rnd() < 0.14 ? rnd() * 10 + 1 : 0 });
         put(box, 0xbdb48c, 1.56, 0.05, 0.84, at(wx, HEIGHT - 0.02, wz));
         if (dead) put(box, 0x8d8768, 1.44, 0.05, 0.72, at(wx, HEIGHT - 0.04, wz));
-        else put(box, new THREE.Color(1.5, 1.42, 1.16), 1.44, 0.05, 0.72, at(wx, HEIGHT - 0.04, wz), true);
+        else for (const o of [-0.36, 0.36]) put(box, new THREE.Color(2.1, 2.02, 1.78), 0.7, 0.05, 0.72, at(wx + o, HEIGHT - 0.04, wz), true);
+        put(box, 0xf2edda, 0.03, 0.03, 0.74, at(wx, HEIGHT - 0.07, wz));
       }
     }
 
@@ -424,7 +541,17 @@ export class World {
         for (const sx of [-1, 1]) put(box, 0x6d533a, 0.06, 0.92, 1.3, at(p.x + sx * 1.0, 0.46, p.z));
         put(box, 0xd8d0b4, 0.5, 0.4, 0.42, at(p.x - 0.45, 1.19, p.z - 0.2, 0.2));
         put(box, 0x2a2f2c, 0.4, 0.29, 0.02, at(p.x - 0.408, 1.2, p.z + 0.012, 0.2));
-        put(box, 0xf4efdc, 0.3, 0.02, 0.22, at(p.x + 0.45, 0.99, p.z + 0.2, -0.3));
+        put(box, 0xf4efdc, 0.21, 0.012, 0.297, at(p.x + 0.45, 0.987, p.z + 0.2, -0.3));
+        put(box, 0xebe4cc, 0.21, 0.012, 0.297, at(p.x + 0.55, 0.998, p.z + 0.12, 0.5));
+        put(box, 0xcfc6a8, 0.46, 0.03, 0.16, at(p.x - 0.42, 0.995, p.z + 0.32, 0.12));
+        put(cyl, 0xa8442e, 0.042, 0.1, 0.042, at(p.x + 0.82, 1.03, p.z - 0.3));
+        if (rnd() < 0.6) { // an office chair, pushed back and forgotten
+          const a = rnd() * 6.3, ux = p.x + (rnd() - 0.5) * 0.7, uz = p.z + 1.0, o = (fx: number, fz: number): [number, number] => [ux + Math.cos(a) * fx + Math.sin(a) * fz, uz - Math.sin(a) * fx + Math.cos(a) * fz];
+          put(box, 0x3f4a44, 0.48, 0.09, 0.46, at(ux, 0.5, uz, a));
+          const [bx, bz] = o(0, 0.26); put(box, 0x3f4a44, 0.44, 0.52, 0.07, at(bx, 0.88, bz, a, 0.14));
+          put(cyl, 0x4a5352, 0.028, 0.36, 0.028, at(ux, 0.28, uz));
+          for (let i = 0; i < 5; i++) { const q = a + i * 1.2566; put(box, 0x2b2b2b, 0.3, 0.04, 0.05, at(ux + Math.cos(q) * 0.15, 0.09, uz - Math.sin(q) * 0.15, q)); put(cyl, 0x2b2b2b, 0.032, 0.03, 0.032, at(ux + Math.cos(q) * 0.29, 0.033, uz - Math.sin(q) * 0.29, q, Math.PI / 2)); }
+        }
       } else if (kind < 0.75) {
         const h = 0.7 + rnd() * 0.25;
         this.addBox(p.x, p.z, 0.75, 0.75, h);
@@ -448,21 +575,33 @@ export class World {
 
     this.buildHub(put, box, cyl);
 
-    const mk = (p: number[], nn: number[], u: number[] | null, col: number[] | null, mat: THREE.Material) => {
+    const solidAt = (x: number, z: number) => this.isSolid(x, z);
+    const bake = new Bake(n, CELL, HEIGHT, solidAt, this.lamps.map(l => l.pos), [...this.boxes.values()].flat());
+    const cols = PHONE ? 4 : 6, rows = PHONE ? 4 : 6;
+    for (const [ox, oz, tx, tz, dx, dz] of faces) {
+      // Light is sampled on a small grid across each wall and blended between.
+      const at2 = (i: number, j: number) => { const a = 1 - 2 * i / cols; return [ox + tx * a, HEIGHT * j / rows, oz + tz * a]; };
+      const lit = Array.from({ length: (cols + 1) * (rows + 1) }, (_, k) => { const i = k % (cols + 1), j = Math.floor(k / (cols + 1)), v = at2(Math.max(0.04, Math.min(cols - 0.04, i)), j); return bake.wall(v[0], v[1], v[2], -dx, -dz); });
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+        wp.push(...at2(i + a, j + b)); wn.push(-dx, 0, -dz); wu.push((i + a) / cols, (j + b) / rows); wb.push(...lit[(j + b) * (cols + 1) + i + a]);
+      }
+    }
+    const mk = (p: number[], nn: number[], u: number[] | null, mat: THREE.Material, light?: number[]) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(u ?? p.flatMap((_, i) => i % 3 === 0 ? [p[i] / 3, p[i + 2] / 3] : []), 2));
-      if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(u ?? p.flatMap((_, i) => i % 3 === 0 ? [p[i] / 3 + 0.5, p[i + 2] / 3 + 0.5] : []), 2));
+      if (light) g.setAttribute('bake', new THREE.Float32BufferAttribute(light, 3));
       const mesh = new THREE.Mesh(g, mat);
       this.group.add(mesh);
       return mesh;
     };
-    mk(wp, wn, wu, null, m.wall);
-    mk(fp, fn, fu, fc, m.floor);
-    mk(cp, cn, null, null, m.ceil);
+    mk(wp, wn, wu, m.wall, wb);
+    mk(fp, fn, null, m.floor).receiveShadow = true;
+    mk(cp, cn, null, m.ceil);
     const pm = new THREE.Mesh(mergeGeometries(props), m.prop);
-        this.group.add(pm, new THREE.Mesh(mergeGeometries(glows), m.glow));
+        pm.castShadow = pm.receiveShadow = true;
+    this.group.add(pm, new THREE.Mesh(mergeGeometries(glows), m.glow));
 
   }
 

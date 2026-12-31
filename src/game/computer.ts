@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { audio } from '../audio/audio';
 import { setPlayerColor } from './gorilla';
+import { furniture } from './world';
 
 type Skin = 'plain' | 'gold' | 'rainbow';
 interface Me { rgb: [number, number, number]; skin: Skin; codes: string[]; name: string }
@@ -13,7 +14,7 @@ const CODES: Record<string, { says: string; skin?: Skin }> = {
   LEVEL0: { says: '+500 GOLD EVERY NEW RUN' },
 };
 
-export const me: Me = { rgb: [2, 2, 3], skin: 'plain', codes: [], name: '' };
+export const me: Me = { rgb: [1, 1, 1], skin: 'plain', codes: [], name: '' };
 try { Object.assign(me, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
 export const store = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* optional */ } };
 export const hasCode = (c: string) => me.codes.includes(c);
@@ -38,7 +39,7 @@ const PITCH = 0.128;
 export class Computer {
   readonly group = new THREE.Group();
   tab: 'COLOR' | 'CODE' = 'COLOR';
-  private keys: { name: string; mesh: THREE.Mesh; down: number; poked: boolean }[] = [];
+  private keys: { name: string; mesh: THREE.Mesh; size: { width: number; depth: number }; down: number; poked: boolean }[] = [];
   private g: CanvasRenderingContext2D;
   private tex: THREE.CanvasTexture;
   private channel = 0;
@@ -50,9 +51,9 @@ export class Computer {
   private blink = 0;
 
   constructor(x: number, z: number) {
-    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5f38, roughness: 0.6 }), beige = new THREE.MeshStandardMaterial({ color: 0xd9d0b2, roughness: 0.6 });
-    const add = (m: THREE.Material, w: number, h: number, d: number, px: number, py: number, pz: number, to: THREE.Object3D = this.group) => {
-      const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(px, py, pz); to.add(q); return q;
+    const wood = 0x8a5f38, beige = 0xd9d0b2;
+    const add = (m: number, w: number, h: number, d: number, px: number, py: number, pz: number, to: THREE.Object3D = this.group) => {
+      const q = furniture(w, h, d, m); q.position.set(px, py, pz); to.add(q); return q;
     };
     add(wood, 2.1, 0.07, 1.05, 0, 0.62, 0);
     for (const s of [-1, 1]) add(wood, 0.08, 0.6, 0.95, s * 0.98, 0.3, 0);
@@ -68,7 +69,7 @@ export class Computer {
     this.board.position.set(0, 0.72, 0.3); this.board.rotation.x = 0.42;
     this.group.add(this.board);
     add(beige, 1.62, 0.06, 0.62, 0, -0.045, 0, this.board);
-    const dark = new THREE.MeshStandardMaterial({ color: 0x3a3630, roughness: 0.55 }), red = new THREE.MeshStandardMaterial({ color: 0xa82a1b, roughness: 0.55 });
+    const dark = 0x3a3630, red = 0xa82a1b;
     ROWS.forEach((row, r) => {
       let w = row.reduce((a, k) => a + k[1], 0) * PITCH, x0 = -w / 2;
       for (const [name, size] of row) {
@@ -82,7 +83,7 @@ export class Computer {
         const label = new THREE.Mesh(new THREE.PlaneGeometry(w, PITCH - 0.014).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: lt, transparent: true, toneMapped: false }));
         label.position.y = 0.027;
         key.add(label);
-        this.keys.push({ name, mesh: key, down: 0, poked: false });
+        this.keys.push({ name, mesh: key, size: { width: w, depth: PITCH - 0.014 }, down: 0, poked: false });
         x0 += size * PITCH;
       }
     });
@@ -131,7 +132,7 @@ export class Computer {
   poke(tips: THREE.Vector3[]): boolean {
     let any = false;
     for (const k of this.keys) {
-      const inside = tips.some(t => { const p = k.mesh.worldToLocal(this.v.copy(t)), b = (k.mesh.geometry as THREE.BoxGeometry).parameters; return Math.abs(p.x) < b.width / 2 && Math.abs(p.z) < b.depth / 2 && p.y < 0.05 && p.y > -0.12; });
+      const inside = tips.some(t => { const p = k.mesh.worldToLocal(this.v.copy(t)), b = k.size; return Math.abs(p.x) < b.width / 2 && Math.abs(p.z) < b.depth / 2 && p.y < 0.05 && p.y > -0.12; });
       if (inside && !k.poked) { this.press(k.name); any = true; }
       k.poked = inside;
     }
@@ -172,6 +173,6 @@ export class Computer {
 
   dispose() {
     this.group.removeFromParent();
-    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose(); } });
+    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const m = o.material as THREE.MeshBasicMaterial; if (m.map) { m.map.dispose(); m.dispose(); } } });
   }
 }

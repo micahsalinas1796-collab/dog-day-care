@@ -74,7 +74,7 @@ dt { color: var(--red); font-weight: 600; white-space: nowrap; }
 .hud button { pointer-events: auto; text-shadow: none; }
 .goal, .clock, .meters { background: rgb(43 34 12 / .82); padding: 10px 14px; border-radius: 3px; }
 .goal, .clock { position: absolute; top: 14px; display: grid; gap: 4px; }
-.goal { left: 20px; width: min(230px, 44vw); }
+.goal { left: 20px; width: min(230px, 41vw); }
 .goal strong, .clock strong { font-size: 34px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold); }
 .goal small { font-size: 19px; color: #fff8dd; }
 .clock { right: 82px; justify-items: end; }
